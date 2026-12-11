@@ -1,0 +1,1039 @@
+/**
+ * @name            jPulse Framework / Plugins / Edit-Markdown / Bin / Src / Editor
+ * @tagline         Editor assembly on Milkdown CrepeBuilder
+ * @description     createVisualEditor: Crepe with trimmed features, jPulse markdown
+ *                  dialect plugins, node views, and the getText/setText/isDirty adapter
+ * @file            plugins/edit-markdown/bin/src/editor.js
+ * @version         1.0.0
+ * @release         2026-12-11
+ * @repository      https://github.com/jpulse-net/plugin-edit-markdown
+ * @author          jPulse Team, https://jpulse.net
+ * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
+ * @license         BSL 1.1
+ * @genai           90%, Devin, SWE-2.1
+ */
+
+import { CrepeBuilder } from '@milkdown/crepe/builder';
+import { table } from '@milkdown/crepe/feature/table';
+import { listItem } from '@milkdown/crepe/feature/list-item';
+import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
+import { remarkStringifyOptionsCtx, editorViewCtx, parserCtx } from '@milkdown/kit/core';
+import { $remark, $inputRule, $view, $prose, replaceAll, getMarkdown } from '@milkdown/kit/utils';
+import { nodeRule } from '@milkdown/kit/prose';
+import { InputRule } from '@milkdown/kit/prose/inputrules';
+import { Fragment } from '@milkdown/kit/prose/model';
+import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import { toggleMark, setBlockType, wrapIn, lift } from '@milkdown/kit/prose/commands';
+import { wrapInList, sinkListItem, liftListItem } from '@milkdown/kit/prose/schema-list';
+
+import {
+    maskMath,
+    mathRestorePluginFactory,
+    maskTokens,
+    tokenRestorePluginFactory,
+    breaksPlugin,
+    mathGuardHandlers,
+    minimalSave
+} from './markdown-dialect.js';
+import {
+    mathInlineSchema,
+    mathBlockSchema,
+    jpTokenSchema,
+    mathInlineView,
+    mathBlockView,
+    mathInlineViews,
+    mathBlockViews,
+    mathSource
+} from './nodes.js';
+
+const OUTPUT_STYLE = {
+    bullet: '-',
+    emphasis: '*',
+    strong: '*',
+    fence: '`',
+    fences: true,
+    rule: '-',
+    listItemIndent: 'one',
+    tightDefinitions: true,
+    tableCellPadding: false
+};
+
+/**
+ * Create a visual markdown editor in the given element.
+ * @param {HTMLElement} root - Host element
+ * @param {Object} options - value, breaks, math, tokens, readOnly, toolbarButtons, onChange
+ * @returns {Promise<Object>} Handle with getText, setText, isDirty, destroy, crepe, dialect
+ */
+export async function createVisualEditor(root, options = {}) {
+    const value = typeof options.value === 'string' ? options.value : '';
+    const useBreaks = options.breaks === true;
+    const useMath = options.math === true;
+    const tokens = Array.isArray(options.tokens) ? options.tokens : [];
+
+    // Mutable per-editor dialect state. The unified plugins read originals and tokens
+    // from here at parse time, so setText can re-mask before re-parsing.
+    const dialect = {
+        originals: [],
+        tokenOriginals: [],
+        tokens,
+        breaks: useBreaks,
+        math: useMath
+    };
+
+    const masked = maskMath(value, useMath);
+    dialect.originals = masked.originals;
+    const tokenMasked = maskTokens(masked.text, tokens);
+    dialect.tokenOriginals = tokenMasked.originals;
+
+    const builder = new CrepeBuilder({ root, defaultValue: tokenMasked.text });
+
+    builder.addFeature(listItem, {});
+    builder.addFeature(linkTooltip, {});
+    builder.addFeature(table, {});
+    // No crepe toolbar feature: the plugin jpulse-common.js renders the one
+    // small toolbar row per the W-280 spec
+
+    const mathRestore = $remark('jpMathRestore', () => mathRestorePluginFactory(dialect.originals));
+    // The factory reads the array identity at plugin creation; keep the SAME array
+    // object and mutate its contents on setText (see setText below)
+    const tokenize = $remark('jpTokenize', () => tokenRestorePluginFactory(dialect.tokenOriginals));
+    const breaksRemark = $remark('jpBreaks', () => (dialect.breaks ? breaksPlugin : () => {}));
+
+    builder.editor
+        .config((ctx) => {
+            ctx.update(remarkStringifyOptionsCtx, (prev) => {
+                const handlers = {
+                    ...(prev.handlers || {}),
+                    inlineMath: (node) => node.value,
+                    math: (node) => node.value,
+                    jpToken: (node) => node.value,
+                    ...mathGuardHandlers(prev.handlers || {})
+                };
+                if (dialect.breaks) {
+                    handlers.break = () => '\n';
+                }
+                return {
+                    ...prev,
+                    ...OUTPUT_STYLE,
+                    handlers
+                };
+            });
+        })
+        .config((ctx) => {
+            if (options.readOnly) {
+                // readOnly is applied after creation via setReadonly
+            }
+        })
+        .use(mathRestore)
+        .use(tokenize)
+        .use(breaksRemark)
+        .use(mathInlineSchema)
+        .use(mathBlockSchema)
+        .use(jpTokenSchema)
+        .use($view(mathInlineSchema.node, () => mathInlineView))
+        .use($view(mathBlockSchema.node, () => mathBlockView))
+        .use($view(jpTokenSchema.node, () => (node, view, getPos) => {
+            // Resolved per editor so token render functions are the ones passed to create
+            return jpTokenViewWithTokens(dialect.tokens)(node, view, getPos);
+        }));
+
+    // Typing completion for inline math: $x$ then space. Uses the W-278 opening context
+    // loosely; the authoritative check happens on the next load through findSpans.
+    const mathInlineInputRule = $inputRule((ctx) => nodeRule(
+        /(^|[^\p{L}\p{N}\\$])\$([^\s$](?:[^$]*[^\s$])?)\$$/u,
+        mathInlineSchema.type(ctx),
+        {
+            getAttr: (match) => {
+                const tex = match[2] || '';
+                return { tex, value: mathSource(tex, false, false), display: false };
+            }
+        }
+    ));
+
+    const mathBlockInputRule = $inputRule((ctx) => new InputRule(/^\$\$$/, (state, match, start, end) => {
+        const type = mathBlockSchema.type(ctx);
+        if (!type) {
+            return null;
+        }
+        const $start = state.doc.resolve(start);
+        const parent = $start.parent;
+        // Only a textblock consisting of exactly '$$' converts; a $$ inside a
+        // longer line is literal text. Validate by position, not content: the
+        // triggering keystrokes may arrive in one batched input event (fast
+        // typing, some input methods), so the document-side portion of the
+        // match can be empty or partial. The match must span the whole textblock
+        if (!parent.isTextblock || start !== $start.start() || end !== $start.end()) {
+            return null;
+        }
+        const before = $start.before($start.depth);
+        const after = $start.after($start.depth);
+        const node = type.create({ tex: '', value: mathSource('', true, true) });
+        const content = [node];
+        // Always append an empty paragraph so there is a way to type below the block
+        if (state.schema.nodes.paragraph) {
+            content.push(state.schema.nodes.paragraph.create());
+        }
+        let tr;
+        try {
+            tr = state.tr.replaceWith(before, after, Fragment.from(content));
+        } catch (e) {
+            // Position does not allow a block atom (deeply nested context)
+            return null;
+        }
+        try {
+            const caret = Math.min(before + node.nodeSize + 1, tr.doc.content.size);
+            tr = tr.setSelection(TextSelection.near(tr.doc.resolve(caret), 1)).scrollIntoView();
+        } catch (e) {
+            // no valid text position; the block alone still stands
+        }
+        // Focus the source textarea once the node view exists. The dispatch happens
+        // after this handler returns; node views are created synchronously with it
+        setTimeout(() => {
+            for (const rec of mathBlockViews) {
+                let pos = null;
+                try {
+                    pos = typeof rec.getPos === 'function' ? rec.getPos() : null;
+                } catch (e) {
+                    pos = null;
+                }
+                if (pos === before) {
+                    rec.dom.dispatchEvent(new CustomEvent('plg-emd-math-edit'));
+                    break;
+                }
+            }
+        }, 0);
+        return tr;
+    }));
+
+    builder.editor.use(mathInlineInputRule).use(mathBlockInputRule);
+
+    // ArrowUp/ArrowDown onto a math atom: prosemirror vertical movement resolves a
+    // text position and skips inline atoms entirely, so math was unreachable by
+    // vertical arrows. Scan the live node views for a math whose rendered box is
+    // on the adjacent line under the caret column and enter edit mode there, with
+    // the input caret at the horizontally matching character
+    const mathVerticalNav = $prose(() => new Plugin({
+        key: new PluginKey('jpMathVerticalNav'),
+        props: {
+            handleKeyDown(view, event) {
+                if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+                    || event.ctrlKey || event.metaKey || event.altKey) {
+                    return false;
+                }
+                const sel = view.state.selection;
+                if (!sel.empty) {
+                    return false;
+                }
+                let coords;
+                try {
+                    coords = view.coordsAtPos(sel.from);
+                } catch (e) {
+                    return false;
+                }
+                if (!coords) {
+                    return false;
+                }
+                const caretHeight = Math.max(1, coords.bottom - coords.top);
+                const x = coords.left;
+                const up = event.key === 'ArrowUp';
+                let best = null;
+                let bestRect = null;
+                for (const rec of mathInlineViews) {
+                    if (!view.dom.contains(rec.dom)) {
+                        continue;
+                    }
+                    const rect = rec.dom.getBoundingClientRect();
+                    if (!rect || (rect.width === 0 && rect.height === 0)) {
+                        continue;
+                    }
+                    // The caret column must overlap the math box horizontally
+                    if (x < rect.left - 4 || x > rect.right + 4) {
+                        continue;
+                    }
+                    if (up) {
+                        // Strictly above, and not farther than roughly one line:
+                        // a math several lines up must not capture the arrow
+                        const gap = coords.top - rect.bottom;
+                        if (gap < -2 || gap > caretHeight) {
+                            continue;
+                        }
+                        if (!bestRect || rect.bottom > bestRect.bottom) {
+                            best = rec;
+                            bestRect = rect;
+                        }
+                    } else {
+                        const gap = rect.top - coords.bottom;
+                        if (gap < -2 || gap > caretHeight) {
+                            continue;
+                        }
+                        if (!bestRect || rect.top < bestRect.top) {
+                            best = rec;
+                            bestRect = rect;
+                        }
+                    }
+                }
+                if (!best) {
+                    return false;
+                }
+                event.preventDefault();
+                const fraction = bestRect.width > 0
+                    ? Math.min(1, Math.max(0, (x - bestRect.left) / bestRect.width))
+                    : 0;
+                best.dom.dispatchEvent(new CustomEvent('plg-emd-math-edit'));
+                const input = best.dom.querySelector('input');
+                if (input) {
+                    const index = Math.round(fraction * input.value.length);
+                    input.setSelectionRange(index, index);
+                }
+                return true;
+            }
+        }
+    }));
+    builder.editor.use(mathVerticalNav);
+
+    // Token completion input rule: finishing a pattern turns it into a token
+    for (const token of dialect.tokens) {
+        if (!token || !token.pattern) {
+            continue;
+        }
+        const source = token.pattern instanceof RegExp ? token.pattern.source : String(token.pattern);
+        let re;
+        try {
+            re = new RegExp(source + '$');
+        } catch (e) {
+            continue;
+        }
+        const inputRule = $inputRule((ctx) => nodeRule(re, jpTokenSchema.type(ctx), {
+            getAttr: (match) => ({ value: match[0], tokenName: token.name })
+        }));
+        builder.editor.use(inputRule);
+    }
+
+    if (options.readOnly) {
+        builder.setReadonly(true);
+    }
+
+    await builder.create();
+
+    const state = {
+        baseline: value,
+        destroyed: false
+    };
+
+    const rawMarkdown = () => builder.getMarkdown();
+
+    const handle = {
+        crepe: builder,
+        dialect,
+
+        /**
+         * Prosemirror view (for tests and advanced integrations)
+         */
+        get view() {
+            return builder.editor.action((ctx) => ctx.get(editorViewCtx));
+        },
+
+        /**
+         * Serialized markdown with block-by-block minimal diff against the baseline
+         */
+        getText: () => {
+            const raw = rawMarkdown();
+            return minimalSave(state.baseline, raw, { breaks: dialect.breaks });
+        },
+
+        /**
+         * Raw serializer output, no minimal diff (for tests and debugging)
+         */
+        getRawText: () => rawMarkdown(),
+
+        /**
+         * Replace the document; the new text becomes the baseline (not dirty)
+         */
+        setText: (md) => {
+            const text = typeof md === 'string' ? md : '';
+            const maskedNow = maskMath(text, dialect.math);
+            dialect.originals.length = 0;
+            dialect.originals.push(...maskedNow.originals);
+            const tokenMaskedNow = maskTokens(maskedNow.text, dialect.tokens);
+            dialect.tokenOriginals.length = 0;
+            dialect.tokenOriginals.push(...tokenMaskedNow.originals);
+            builder.editor.action(replaceAll(tokenMaskedNow.text, true));
+            state.baseline = text;
+        },
+
+        isDirty: () => rawMarkdown() !== initialRaw,
+
+        destroy: () => {
+            if (!state.destroyed) {
+                state.destroyed = true;
+                builder.destroy();
+            }
+        }
+    };
+
+    const initialRaw = rawMarkdown();
+
+    /**
+     * Toolbar command runner. Names: heading, bold, italic, code, link,
+     * bulletList, orderedList, taskList, quote, codeBlock, table, math.
+     * Returns true when the command applied. All prosemirror machinery stays
+     * inside the bundle; the caller works with plain names
+     */
+    const runCommand = (name, args = {}) => {
+        if (state.destroyed) {
+            return false;
+        }
+        const view = handle.view;
+        if (!view) {
+            return false;
+        }
+        const schema = view.state.schema;
+        let cmd = null;
+        let skipFocus = false;
+        switch (name) {
+        case 'bold':
+            cmd = schema.marks.strong && toggleMark(schema.marks.strong);
+            break;
+        case 'italic':
+            cmd = schema.marks.emphasis && toggleMark(schema.marks.emphasis);
+            break;
+        case 'code':
+            cmd = schema.marks.inlineCode && toggleMark(schema.marks.inlineCode);
+            break;
+        case 'heading':
+            cmd = (st, dispatch) => {
+                const { $from } = st.selection;
+                const parent = $from.node($from.depth);
+                const isHeading = parent && parent.type === schema.nodes.heading;
+                if (typeof args.level === 'number') {
+                    if (args.level > 0) {
+                        // Explicit level from the dropdown; re-selecting the current
+                        // level is a nop, Normal text does the reset
+                        return setBlockType(schema.nodes.heading, { level: args.level })(st, dispatch);
+                    }
+                    // Level 0 is Normal text in the dropdown
+                    return setBlockType(schema.nodes.paragraph)(st, dispatch);
+                }
+                const type = isHeading ? schema.nodes.paragraph : schema.nodes.heading;
+                const attrs = isHeading ? {} : { level: 2 };
+                return setBlockType(type, attrs)(st, dispatch);
+            };
+            break;
+        case 'indent':
+            cmd = (st, dispatch) => {
+                if (schema.nodes.list_item && sinkListItem(schema.nodes.list_item)(st)) {
+                    return sinkListItem(schema.nodes.list_item)(st, dispatch);
+                }
+                // Outside lists indent means a deeper quote level
+                return schema.nodes.blockquote && wrapIn(schema.nodes.blockquote)(st, dispatch);
+            };
+            break;
+        case 'outdent':
+            cmd = (st, dispatch) => {
+                if (schema.nodes.list_item && liftListItem(schema.nodes.list_item)(st)) {
+                    return liftListItem(schema.nodes.list_item)(st, dispatch);
+                }
+                // Inside a quote lift out of it; at the top level this reverts to plain text
+                return lift(st, dispatch);
+            };
+            break;
+        case 'link':
+            cmd = (st, dispatch) => {
+                const mark = schema.marks.link;
+                if (!mark) {
+                    return false;
+                }
+                const { from, to, empty } = st.selection;
+                const href = typeof args.href === 'string' ? args.href : '';
+                if (!href) {
+                    return false;
+                }
+                if (empty) {
+                    // Nothing selected: insert the URL itself as the link text
+                    if (dispatch) {
+                        const textNode = st.schema.text(href, [mark.create({ href })]);
+                        dispatch(st.tr.insert(from, textNode));
+                    }
+                    return true;
+                }
+                if (dispatch) {
+                    dispatch(st.tr.addMark(from, to, mark.create({ href })));
+                }
+                return true;
+            };
+            break;
+        case 'bulletList':
+            cmd = schema.nodes.bullet_list && wrapInList(schema.nodes.bullet_list);
+            break;
+        case 'orderedList':
+            cmd = schema.nodes.ordered_list && wrapInList(schema.nodes.ordered_list);
+            break;
+        case 'taskList':
+            cmd = (st, dispatch) => {
+                if (!schema.nodes.bullet_list) {
+                    return false;
+                }
+                const ok = wrapInList(schema.nodes.bullet_list)(st, dispatch);
+                if (ok && dispatch) {
+                    // Mark the wrapped items as tasks (checked=false) unless they are already
+                    const tr = view.state.tr;
+                    let touched = false;
+                    view.state.doc.nodesBetween(view.state.selection.from, view.state.selection.to, (node, pos) => {
+                        if (node.type === schema.nodes.list_item && node.attrs.checked == null) {
+                            tr.setNodeMarkup(pos, null, { ...node.attrs, checked: false });
+                            touched = true;
+                        }
+                    });
+                    if (touched) {
+                        dispatch(tr);
+                    }
+                }
+                return ok;
+            };
+            break;
+        case 'quote':
+            cmd = (st, dispatch) => {
+                if (!schema.nodes.blockquote) {
+                    return false;
+                }
+                // Toggle: inside a quote lift it out, plain text wraps into one
+                const { $from } = st.selection;
+                for (let depth = $from.depth; depth > 0; depth--) {
+                    if ($from.node(depth).type === schema.nodes.blockquote) {
+                        return lift(st, dispatch);
+                    }
+                }
+                return wrapIn(schema.nodes.blockquote)(st, dispatch);
+            };
+            break;
+        case 'codeBlock':
+            cmd = (st, dispatch) => {
+                if (!schema.nodes.code_block) {
+                    return false;
+                }
+                const { $from } = st.selection;
+                const parent = $from.node($from.depth);
+                const toCode = !(parent && parent.type === schema.nodes.code_block);
+                const type = toCode ? schema.nodes.code_block : schema.nodes.paragraph;
+                const ok = setBlockType(type)(st, dispatch);
+                if (ok && dispatch && toCode) {
+                    // Chrome never paints a caret at the very start of pre content
+                    // (browser bug, even for plain mouse clicks there). Move to the
+                    // end of the code content, which is also where typing continues
+                    const vstate = view.state;
+                    const sel = vstate.selection;
+                    const $f = sel.$from;
+                    if (sel.empty && $f.parent.type === schema.nodes.code_block && $f.parentOffset === 0) {
+                        try {
+                            dispatch(vstate.tr.setSelection(TextSelection.create(vstate.doc, $f.end())));
+                        } catch (e) {
+                            // no valid end position, keep the start
+                        }
+                    }
+                }
+                return ok;
+            };
+            break;
+        case 'table':
+            cmd = (st, dispatch) => {
+                const cols = Math.max(1, Math.min(10, args.cols || 2));
+                const rows = Math.max(2, Math.min(11, (args.rows || 2) + 0));
+                // Spreadsheet-style letters for headers, data cells start empty
+                const header = '| ' + Array.from({ length: cols }, (v, i) => String.fromCharCode(65 + i)).join(' | ') + ' |';
+                const sep = '| ' + Array.from({ length: cols }, () => '---').join(' | ') + ' |';
+                const lines = ['', header, sep];
+                for (let r = 1; r < rows; r++) {
+                    lines.push('| ' + Array.from({ length: cols }, () => ' ').join(' | ') + ' |');
+                }
+                const parser = builder.editor.action((ctx) => ctx.get(parserCtx));
+                const slice = parser(lines.join('\n') + '\n');
+                if (!slice || !slice.content.childCount) {
+                    return false;
+                }
+                if (dispatch) {
+                    // Insert after the current top-level block: replacing the selection
+                    // would destroy the text the user had selected
+                    const $from = st.selection.$from;
+                    let pos = st.doc.content.size;
+                    try {
+                        if ($from.depth >= 1) {
+                            pos = $from.after(1);
+                        }
+                    } catch (e) {
+                        pos = st.doc.content.size;
+                    }
+                    const tr = st.tr.insert(pos, slice.content);
+                    dispatch(tr.scrollIntoView());
+                }
+                return true;
+            };
+            break;
+        case 'math':
+            cmd = (st, dispatch) => {
+                const type = schema.nodes.math_inline;
+                if (!type) {
+                    return false;
+                }
+                // Toggle, mirroring bold/italic: when the selection is a math atom
+                // (node selection or exact span) or the collapsed cursor hugs one,
+                // unwrap it back to plain tex text instead of piling on more atoms
+                const unwrap = (pos, node) => {
+                    if (!dispatch) {
+                        return true;
+                    }
+                    const tex = node.attrs.tex || '';
+                    const tr = st.tr.delete(pos, pos + node.nodeSize);
+                    if (tex) {
+                        tr.insertText(tex, pos);
+                    }
+                    dispatch(tr.scrollIntoView());
+                    return true;
+                };
+                const sel = st.selection;
+                if (sel.node && sel.node.type === type) {
+                    return unwrap(sel.from, sel.node);
+                }
+                if (!sel.empty) {
+                    const spanned = st.doc.nodeAt(sel.from);
+                    if (spanned && spanned.type === type && sel.from + spanned.nodeSize === sel.to) {
+                        return unwrap(sel.from, spanned);
+                    }
+                } else {
+                    const { $from } = sel;
+                    const pos = sel.from;
+                    if ($from.nodeAfter && $from.nodeAfter.type === type) {
+                        return unwrap(pos, $from.nodeAfter);
+                    }
+                    if ($from.nodeBefore && $from.nodeBefore.type === type) {
+                        return unwrap(pos - $from.nodeBefore.nodeSize, $from.nodeBefore);
+                    }
+                }
+                // Selected text becomes the initial tex instead of being dropped
+                const tex = st.selection.empty ? '' : st.doc.textBetween(st.selection.from, st.selection.to, ' ');
+                if (dispatch) {
+                    const node = type.create({ tex, value: mathSource(tex, false, false), display: false });
+                    const tr = st.tr.replaceSelectionWith(node);
+                    dispatch(tr.scrollIntoView());
+                    // Open the tex input on the new node deterministically: node views
+                    // are created synchronously during dispatch, so the dom is already
+                    // there. The document selection stays out of this entirely
+                    let nodePos = null;
+                    view.state.doc.descendants((candidate, pos) => {
+                        if (nodePos === null && candidate.type === type && candidate.attrs.value === node.attrs.value) {
+                            nodePos = pos;
+                        }
+                        return nodePos === null;
+                    });
+                    if (nodePos !== null) {
+                        for (const rec of mathInlineViews) {
+                            let pos = null;
+                            try {
+                                pos = typeof rec.getPos === 'function' ? rec.getPos() : null;
+                            } catch (e) {
+                                pos = null;
+                            }
+                            if (pos === nodePos) {
+                                rec.dom.dispatchEvent(new CustomEvent('plg-emd-math-edit'));
+                                break;
+                            }
+                        }
+                    }
+                }
+                // The edit input owns the focus now; stealing it back to the
+                // document would blur and destroy it in the same tick
+                skipFocus = true;
+                return true;
+            };
+            break;
+        case 'mathBlock':
+            cmd = (st, dispatch) => {
+            // Block atom after the current top-level block (like the table):
+            // replacing inline would be impossible inside a paragraph, replacing
+            // the selection would destroy the text the user had selected
+            const type = schema.nodes.math_block;
+            if (!type) {
+                return false;
+            }
+            const tex = st.selection.empty ? '' : st.doc.textBetween(st.selection.from, st.selection.to, ' ');
+            if (dispatch) {
+                const node = type.create({ tex, value: mathSource(tex, true, true) });
+                const $from = st.selection.$from;
+                let pos = st.doc.content.size;
+                try {
+                    if ($from.depth >= 1) {
+                        pos = $from.after(1);
+                    }
+                } catch (e) {
+                    pos = st.doc.content.size;
+                }
+                const content = [node];
+                if (schema.nodes.paragraph) {
+                    content.push(schema.nodes.paragraph.create());
+                }
+                try {
+                    dispatch(st.tr.insert(pos, Fragment.from(content)).scrollIntoView());
+                } catch (e) {
+                    return false;
+                }
+                // Focus the source textarea of the new block deterministically:
+                // node views are created synchronously during dispatch
+                let nodePos = null;
+                view.state.doc.descendants((candidate, candPos) => {
+                    if (nodePos === null && candidate.type === type && candidate.attrs.value === node.attrs.value) {
+                        nodePos = candPos;
+                    }
+                    return nodePos === null;
+                });
+                if (nodePos !== null) {
+                    for (const rec of mathBlockViews) {
+                        let recPos = null;
+                        try {
+                            recPos = typeof rec.getPos === 'function' ? rec.getPos() : null;
+                        } catch (e) {
+                            recPos = null;
+                        }
+                        if (recPos === nodePos) {
+                            rec.dom.dispatchEvent(new CustomEvent('plg-emd-math-edit'));
+                            break;
+                        }
+                    }
+                }
+            }
+            // The textarea owns focus now
+            skipFocus = true;
+            return true;
+            };
+            break;
+        }
+        if (!cmd) {
+            return false;
+        }
+        const applied = cmd(view.state, view.dispatch.bind(view));
+        if (!skipFocus) {
+            view.focus();
+            // Chrome often does not paint the caret after a programmatic
+            // block-level conversion until the first keystroke. Re-asserting
+            // the DOM selection a tick later forces the paint
+            setTimeout(() => {
+                if (state.destroyed) {
+                    return;
+                }
+                const doc = view.dom.ownerDocument;
+                const sel = doc.getSelection();
+                if (!sel || !sel.isCollapsed || !view.dom.contains(sel.anchorNode)) {
+                    return;
+                }
+                const node = sel.anchorNode;
+                const offset = sel.anchorOffset;
+                const range = doc.createRange();
+                range.setStart(node, offset);
+                range.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(range);
+            }, 0);
+        }
+        return applied !== false;
+    };
+
+    handle.runCommand = runCommand;
+
+    /**
+     * Closest textblock at the cursor: { type: 'heading', level } | { type: 'paragraph' } | null.
+     * Drives the heading dropdown label in the toolbar
+     */
+    handle.getActiveBlock = () => {
+        const view = handle.view;
+        if (!view) {
+            return null;
+        }
+        const { $from } = view.state.selection;
+        for (let depth = $from.depth; depth > 0; depth--) {
+            const node = $from.node(depth);
+            if (node.type === view.state.schema.nodes.heading) {
+                return { type: 'heading', level: node.attrs.level };
+            }
+            if (node.type === view.state.schema.nodes.paragraph) {
+                return { type: 'paragraph' };
+            }
+        }
+        return null;
+    };
+
+    if (typeof options.onChange === 'function') {
+        builder.on((listener) => {
+            listener.markdownUpdated((ctx, markdown, prevMarkdown) => {
+                if (markdown !== prevMarkdown) {
+                    options.onChange(handle);
+                }
+            });
+        });
+    }
+
+    return handle;
+}
+
+function jpTokenViewWithTokens(tokens) {
+    return (node, view, getPos) => {
+        const dom = document.createElement('span');
+        dom.className = 'plg-emd-token';
+        dom.setAttribute('data-type', 'jp_token');
+        dom.setAttribute('data-token-name', node.attrs.tokenName || '');
+        dom.setAttribute('data-token-value', node.attrs.value || '');
+
+        const def = () => (tokens || []).find((t) => t.name === node.attrs.tokenName);
+        const rendered = () => {
+            const d = def();
+            if (d && typeof d.render === 'function') {
+                return d.render(node.attrs.value) || {};
+            }
+            return {};
+        };
+
+        const render = () => {
+            dom.textContent = '';
+            const r = rendered();
+            const text = r.text || node.attrs.value;
+            const host = document.createElement(r.href ? 'a' : 'span');
+            host.textContent = text;
+            if (r.href) {
+                host.href = r.href;
+            }
+            if (r.className) {
+                host.className = r.className;
+            }
+            dom.appendChild(host);
+        };
+
+        // Popup with follow / edit / remove, mirroring the crepe link popup vocabulary.
+        // Lives in document.body so prosemirror never re-renders or repositions it.
+        let popup = null;
+        const closePopup = () => {
+            if (closeTimer) {
+                clearTimeout(closeTimer);
+                closeTimer = null;
+            }
+            if (popup) {
+                popup.remove();
+                popup = null;
+                document.removeEventListener('mousedown', onDocDown, true);
+            }
+        };
+        const onDocDown = (e) => {
+            if (popup && !popup.contains(e.target) && !dom.contains(e.target)) {
+                closePopup();
+            }
+        };
+        // Hover model mirrors the crepe link popup: opens on hover or click, stays
+        // open while the mouse is over the chip or the popup, closes shortly after
+        // the mouse leaves both
+        let closeTimer = null;
+        const cancelClose = () => {
+            if (closeTimer) {
+                clearTimeout(closeTimer);
+                closeTimer = null;
+            }
+        };
+        const scheduleClose = () => {
+            cancelClose();
+            closeTimer = setTimeout(() => {
+                closeTimer = null;
+                closePopup();
+            }, 200);
+        };
+        const posNow = () => {
+            try {
+                return getPos();
+            } catch (e) {
+                return null;
+            }
+        };
+        const follow = () => {
+            const d = def();
+            const r = rendered();
+            if (d && typeof d.onFollow === 'function') {
+                d.onFollow(node.attrs.value);
+            } else if (r.href) {
+                // Same rule as the framework renderer: anchors stay in the tab
+                if (r.href.charAt(0) === '#') {
+                    window.open(r.href, '_self');
+                } else {
+                    window.open(r.href, '_blank', 'noopener');
+                }
+            }
+            closePopup();
+        };
+        const copyTarget = () => {
+            const r = rendered();
+            const text = r.href || node.attrs.value || '';
+            const done = () => closePopup();
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(text).then(done, done);
+            } else {
+                const area = document.createElement('textarea');
+                area.value = text;
+                document.body.appendChild(area);
+                area.select();
+                try {
+                    document.execCommand('copy');
+                } catch (e) {
+                    // best effort
+                }
+                area.remove();
+                done();
+            }
+        };
+        const removeNode = () => {
+            // Unwrap: the link/token goes away, its label stays as plain text,
+            // same outcome as removing a markdown link keeps its link text
+            const pos = posNow();
+            if (pos !== null) {
+                const label = rendered().text || node.attrs.value || '';
+                view.dispatch(view.state.tr.insertText(label, pos, pos + node.nodeSize));
+                view.focus();
+            }
+            closePopup();
+        };
+        const saveEdit = (raw) => {
+            const pos = posNow();
+            if (pos === null) {
+                closePopup();
+                return;
+            }
+            const d = def();
+            let stillToken = false;
+            if (d && d.pattern) {
+                const source = d.pattern instanceof RegExp ? d.pattern.source : String(d.pattern);
+                stillToken = new RegExp('^(?:' + source + ')$').test(raw);
+            }
+            if (stillToken) {
+                const type = view.state.schema.nodes.jp_token;
+                view.dispatch(view.state.tr.replaceWith(pos, pos + node.nodeSize, type.create({ value: raw, tokenName: d.name })));
+            } else {
+                view.dispatch(view.state.tr.insertText(raw, pos, pos + node.nodeSize));
+            }
+            view.focus();
+            closePopup();
+        };
+        const btn = (label, title, onClick) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'plg-emd-token-popup-btn';
+            b.textContent = label;
+            b.title = title;
+            // Keep the editor focused: a button that takes focus swallows the next
+            // keystrokes, so undo right after delete or edit appears broken
+            b.addEventListener('mousedown', (e) => e.preventDefault());
+            b.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onClick();
+            });
+            return b;
+        };
+        const openEditor = () => {
+            if (!popup) {
+                return;
+            }
+            popup.textContent = '';
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'plg-emd-token-popup-input';
+            input.value = node.attrs.value || '';
+            popup.appendChild(input);
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    saveEdit(input.value);
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closePopup();
+                }
+            });
+            input.addEventListener('mousedown', (e) => e.stopPropagation());
+            input.focus();
+            input.select();
+        };
+        const openPopup = () => {
+            if (popup) {
+                return;
+            }
+            popup = document.createElement('div');
+            popup.className = 'plg-emd-token-popup';
+            const d = def();
+            const r = rendered();
+            const canFollow = r.href || (d && typeof d.onFollow === 'function');
+            if (canFollow) {
+                // Same glyph as the crepe link popup, same meaning: copy the target
+                popup.appendChild(btn('\u29C9', 'Copy', copyTarget));
+            }
+            // Mirror the crepe link popup: the target text sits between the icons
+            // and is itself the hot link
+            const label = document.createElement(canFollow ? 'a' : 'span');
+            label.className = 'plg-emd-token-popup-label';
+            label.textContent = r.href || node.attrs.value || '';
+            if (canFollow) {
+                label.href = r.href || '#';
+                label.addEventListener('mousedown', (e) => e.preventDefault());
+                label.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    follow();
+                });
+            }
+            popup.appendChild(label);
+            popup.appendChild(btn('\u270E', 'Edit', openEditor));
+            popup.appendChild(btn('\u{1F5D1}', 'Remove', removeNode));
+            popup.addEventListener('mouseenter', cancelClose);
+            popup.addEventListener('mouseleave', scheduleClose);
+            document.body.appendChild(popup);
+            const rect = dom.getBoundingClientRect();
+            popup.style.position = 'absolute';
+            // Clamp horizontally into the viewport: a chip near the right edge
+            // otherwise pushes the edit and remove buttons off screen
+            const margin = 8;
+            const viewWidth = document.documentElement.clientWidth;
+            let left = Math.round(rect.left + window.scrollX);
+            const maxLeft = Math.round(window.scrollX + viewWidth - popup.offsetWidth - margin);
+            if (left > maxLeft) {
+                left = Math.max(Math.round(window.scrollX + margin), maxLeft);
+            }
+            popup.style.left = left + 'px';
+            // Above the chip, same side the crepe link popup uses
+            popup.style.top = Math.round(rect.top + window.scrollY - popup.offsetHeight - 6) + 'px';
+            document.addEventListener('mousedown', onDocDown, true);
+        };
+
+        render();
+
+        dom.addEventListener('click', (e) => {
+            // Mod+click follows the link through the host-level delegated handler
+            // in the plugin client layer, same as plain markdown links
+            if (e.metaKey || e.ctrlKey) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            cancelClose();
+            openPopup();
+        });
+        dom.addEventListener('mouseenter', () => openPopup());
+        dom.addEventListener('mouseleave', () => scheduleClose());
+
+        return {
+            dom,
+            update: (updated) => {
+                if (updated.type.name !== 'jp_token') {
+                    return false;
+                }
+                node = updated;
+                dom.setAttribute('data-token-name', node.attrs.tokenName || '');
+                dom.setAttribute('data-token-value', node.attrs.value || '');
+                render();
+                return true;
+            },
+            destroy: () => closePopup()
+        };
+    };
+}
+
+// EOF plugins/edit-markdown/bin/src/editor.js

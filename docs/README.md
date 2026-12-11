@@ -1,0 +1,113 @@
+# jPulse Docs / Installed Plugins / Edit Markdown Plugin v1.0.0
+
+A visual (WYSIWYG) editor for Markdown text, stored as Markdown. A user does not need to know Markdown to write formatted text; the text on disk stays plain Markdown, so users of the visual editor, users of the plain Markdown textarea, and AI agents all read and write the same text.
+
+A small edit makes a small change: unchanged blocks keep their original source text byte for byte, so change history and diffs show only the lines that were touched.
+
+## For site admins
+
+The plugin is off by default. Enable it in Admin → Plugins, then review the configuration:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Default editor | Visual | The editor users get when they have not picked one themselves |
+| Allow user choice | on | Show an "Editor" select in user settings under Preferences, so each user can pick Visual or Markdown |
+
+When user choice is off, the field disappears from user settings and everyone gets the default editor. Whether the card shows follows the setting live; in a multi-instance deployment an instance that did not handle the config save may show a stale field until the next settings read or a restart, which never changes which editor a user gets.
+
+The plugin info page at `/jpulse-plugins/edit-markdown.shtml` has a live demo with math, a sample wiki-link token, and the source toggle.
+
+Nothing in the plugin calls out to the internet: the editor bundle, Vue, KaTeX, and fonts are all served locally, so air-gapped installs work. There is nothing to build on install and no runtime dependency in `package.json`.
+
+### What users see
+
+Sites decide where the editor appears; the plugin itself only provides the component. Where a site uses it, users get either the visual editor or a plain Markdown textarea, and can switch with the `</>` button without losing text. Editing works with the toolbar, the usual keyboard shortcuts (Ctrl/Cmd+B bold, Ctrl/Cmd+I italic, Ctrl/Cmd+K link), or Markdown typing shortcuts (`## ` for a heading, `- ` for a list, three backticks for a code block). Math is edited in its LaTeX source with a typeset preview. Hovering or clicking a link or token chip opens a small popup above it: copy the target, follow it (the target text is the link - anchors stay in the tab, everything else opens a new tab), edit the raw text, or remove the link while keeping its label. Ctrl/Cmd+click follows a link or chip directly without the popup.
+
+## For site developers
+
+One call gives a visual editor for Markdown text:
+
+```javascript
+const ok = await jPulse.UI.editMarkdown.load();
+if (!ok) {
+    // fall back to a plain textarea
+}
+const editor = await jPulse.UI.editMarkdown.create(element, {
+    value: markdownText,
+    mode: 'auto',           // 'auto' (default), 'visual', 'markdown'
+    breaks: true,           // single newline is a hard break, same as the renderer
+    math: true,             // dollar-rule math editing
+    tokens: [wikiToken],    // custom inline syntax, see below
+    readOnly: false,
+    placeholder: '',
+    onChange: (editor) => {},
+    onSave: (editor) => {},     // Mod+S or Mod+Enter
+    onCancel: (editor) => {},   // Escape
+    onLinkFollow: (href, event) => {}   // Mod+click on a link; default: open in new tab
+});
+```
+
+`load()` runs once (later calls return the same promise) and resolves `true` when ready, `false` when anything fails — it never throws, so the caller can fall back to a plain textarea. Pages that never call `load()` pay nothing: no Vue, no KaTeX, no bundle.
+
+### Adapter
+
+The returned object is the single code path for both modes, so dirty checks, conflict handling, and save code do not depend on which editor the user sees:
+
+| Method | Behavior |
+|---|---|
+| `getText()` | Markdown text. In visual mode, block-by-block output (unchanged blocks byte for byte). In Markdown mode, the textarea value as is |
+| `setText(md)` | Replace the document; the new text becomes the baseline (not dirty) |
+| `isDirty()` | `getText()` differs from the baseline |
+| `getMode()` | `'visual'` or `'markdown'` |
+| `setMode(mode)` | Async. Switch this instance; unsaved edits carry over in both directions. The user setting is not changed |
+| `focus()` | Focus the editor |
+| `runCommand(name, args)` | Run a toolbar command programmatically (`heading`, `bold`, `italic`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `table`, `math`) |
+| `destroy()` | Tear down |
+
+### Mode resolution
+
+`mode: 'auto'` asks the plugin to decide: the user's setting when the admin allows user choice and the user picked one, otherwise the site default from the plugin config. A call site can force `'visual'` or `'markdown'`. The `</>` toggle at the end of the toolbar switches the instance without touching the setting.
+
+`GET /api/1/edit-markdown/settings` (open to anonymous users) returns `{ success, data: { defaultMode, allowUserChoice, userMode, mode } }` with `mode` resolved for the signed-in user. The plugin's own `load()` calls it; sites normally do not need it.
+
+### Custom tokens
+
+Register inline syntax the editor must keep as is:
+
+```javascript
+const wikiToken = {
+    name: 'wiki',
+    pattern: '\\[\\[[^\\]\\n]+(?:\\]\\[[^\\]\\n]+)?\\]\\]',   // regex source, no flags: [[Target]] or [[Target][label]]
+    render: (raw) => ({
+        text: 'the home page',        // chip text (default: raw)
+        href: '#wiki-Home',           // optional: render as link
+        title: raw,                   // optional tooltip
+        className: 'my-token-class'   // optional extra class
+    }),
+    onFollow: (raw, event) => {}      // Mod+click on the chip
+};
+```
+
+Tokens are masked in the source before parsing and restored after it, so no markdown rule - including autolinking and reference-link resolution - ever sees or corrupts their internals; inside code and HTML the mask restores verbatim, so code spans, code blocks, math, and raw HTML never produce chips. A token written inside math is part of the formula. Tokens round-trip byte for byte; typing the closing bracket completes a token in the visual editor. A chip shows the rendered text without pill styling; hover or click opens the popup (copy, follow, edit raw text, remove keeping the label).
+
+### Math
+
+With `math: true`, inline math shows typeset and switches to its LaTeX source while the cursor is inside; a math block shows a source box with a live preview. Typing `$x^2$` then space creates inline math; `$$` then Enter creates a math block. Bad LaTeX shows the same error style as the View renderer. The editor derives its math rule at runtime from `jPulse.markdown.math`, so editing and rendering always agree.
+
+### Keys and links
+
+- Mod+B bold, Mod+I italic, Mod+K link, plus Markdown typing shortcuts
+- Mod+S / Mod+Enter call `onSave`, Escape calls `onCancel`
+- Mod+click (Cmd on Mac, Ctrl elsewhere) follows a link or token; a plain click places the cursor
+
+## Known limitations
+
+- **Reference-style links** (`[text][id]` with `[id]: url` definitions) do not survive: the parser resolves them to inline links and drops the definition lines. Inline links are unaffected.
+- Link creation asks for the URL in a small prompt; existing links are edited in place.
+- Out of scope: image upload and editing, real-time co-editing, equation numbering and mhchem, syntax highlighting in code blocks.
+
+## Plugin releases
+
+- **1.0.0, W-280, 2026-12-11 - Initial release**: WYSIWYG editor for Markdown with Markdown storage. Milkdown bundle served locally (no CDN), Vue and KaTeX shared from the framework, custom inline tokens, block-by-block minimal-diff save, visual or Markdown mode per plugin default and per user choice. Requires jPulse >= 2.0.26.
+
+<!-- EOF plugins/edit-markdown/docs/README.md -->

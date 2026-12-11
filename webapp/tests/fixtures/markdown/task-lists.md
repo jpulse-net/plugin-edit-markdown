@@ -1,0 +1,3 @@
+- [ ] open task
+- [x] done task
+- [ ] another with **bold**

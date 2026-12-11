@@ -1,0 +1,35 @@
+{
+    "name": "@jpulse-net/plugin-edit-markdown",
+    "version": "1.0.0",
+    "type": "module",
+    "description": "WYSIWYG editor for Markdown text with Markdown storage, plugin for jPulse Framework",
+    "keywords": [
+        "jpulse",
+        "jpulse-plugin",
+        "markdown",
+        "wysiwyg",
+        "editor"
+    ],
+    "author": "jPulse Team <team@jpulse.net>",
+    "license": "BSL-1.1",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/jpulse-net/plugin-edit-markdown.git"
+    },
+    "publishConfig": {
+        "registry": "https://npm.pkg.github.com",
+        "access": "public"
+    },
+    "main": "webapp/controller/editMarkdown.js",
+    "files": [
+        "plugin.json",
+        "webapp/",
+        "docs/",
+        "README.md"
+    ],
+    "dependencies": {},
+    "scripts": {
+        "test": "npx jest plugins/edit-markdown/webapp/tests/unit --runInBand",
+        "build-assets": "bin/build-assets"
+    }
+}

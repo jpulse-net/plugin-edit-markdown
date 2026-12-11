@@ -1,0 +1,642 @@
+/**
+ * @name            jPulse Framework / Plugins / Edit-Markdown / WebApp / View / jPulse Common CSS
+ * @tagline         plg-emd-* layout and Crepe theme mapping
+ * @description     Toolbar, editor body, token chips, and the mapping of Crepe CSS
+ *                  variables to --jp-theme-* so the editor follows light and dark themes
+ * @file            plugins/edit-markdown/webapp/view/jpulse-common.css
+ * @version         1.0.0
+ * @release         2026-12-11
+ * @repository      https://github.com/jpulse-net/plugin-edit-markdown
+ * @author          jPulse Team, https://jpulse.net
+ * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
+ * @license         BSL 1.1
+ * @genai           90%, Devin, SWE-2.1
+ */
+
+/* Editor shell */
+.plg-emd {
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 6px;
+    background: var(--jp-theme-bg-primary);
+}
+
+.plg-emd-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--jp-theme-border-light);
+    flex-wrap: wrap;
+    background: var(--jp-theme-bg-secondary);
+    border-radius: 6px 6px 0 0;
+}
+
+.plg-emd-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 26px;
+    padding: 0 3px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--jp-theme-text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.plg-emd-btn:hover {
+    background: var(--jp-theme-bg-tertiary);
+    color: var(--jp-theme-text-primary);
+}
+
+.plg-emd-btn code {
+    font-size: 11px;
+    background: transparent;
+    padding: 0;
+    color: inherit;
+}
+
+.plg-emd .plg-emd-boxglyph {
+    display: inline-block;
+    border: 1.4px solid currentColor;
+    border-radius: 3px;
+    padding: 0 3px;
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.plg-emd-source-toggle {
+    margin-left: auto;
+    min-height: 0;
+}
+
+.plg-emd-source-toggle .jp-segment-item {
+    padding: 2px 10px;
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+.plg-emd-body {
+    padding: 4px 0;
+}
+
+.plg-emd-textarea {
+    width: 100%;
+    min-height: 380px;
+    border: none;
+    resize: vertical;
+    font-family: monospace;
+    box-sizing: border-box;
+}
+
+.plg-emd-textarea:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+/* Token chips in the visual editor: same look as plain markdown links,
+   no pill styling; the popup carries the token affordances */
+.plg-emd .plg-emd-token {
+    cursor: text;
+}
+
+.plg-emd .plg-emd-token a {
+    cursor: text;
+}
+
+/* Crepe theme mapping: follow the jPulse light/dark themes, no hard-coded colors */
+.plg-emd .milkdown {
+    --crepe-font-title: -apple-system, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+    --crepe-font-default: -apple-system, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+    --crepe-font-code: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+    --crepe-color-background: var(--jp-theme-bg-primary);
+    --crepe-color-on-background: var(--jp-theme-text-primary);
+    --crepe-color-surface: var(--jp-theme-bg-secondary);
+    --crepe-color-surface-low: var(--jp-theme-bg-tertiary);
+    --crepe-color-on-surface: var(--jp-theme-text-primary);
+    --crepe-color-on-surface-variant: var(--jp-theme-text-secondary);
+    --crepe-color-outline: var(--jp-theme-border-color);
+    --crepe-color-primary: var(--jp-theme-color-primary);
+    --crepe-color-secondary: var(--jp-theme-bg-tertiary);
+    --crepe-color-on-secondary: var(--jp-theme-text-primary);
+    --crepe-color-inverse: var(--jp-theme-text-inverse);
+    --crepe-color-on-inverse: var(--jp-theme-text-primary);
+    --crepe-color-inline-code: var(--jp-theme-color-info-text);
+    --crepe-color-inline-area: var(--jp-theme-bg-tertiary);
+    --crepe-color-hover: var(--jp-theme-bg-tertiary);
+    --crepe-color-selected: var(--jp-theme-focus-ring);
+    --crepe-color-error: var(--jp-theme-color-danger);
+    --crepe-shadow-1: 0 1px 3px var(--jp-theme-border-dark);
+    --crepe-shadow-2: 0 2px 8px var(--jp-theme-border-dark);
+}
+
+.plg-emd .milkdown .ProseMirror {
+    padding: 8px 14px 16px;
+    min-height: 120px;
+    outline: none;
+}
+
+/* Bounded, vertically resizable visual editor surface */
+.plg-emd-visual {
+    height: 380px;
+    max-height: 80vh;
+    overflow-y: auto;
+    resize: vertical;
+}
+
+/* Compact typography inside the editor (crepe defaults are document-style large) */
+.plg-emd .milkdown .ProseMirror > *:first-child {
+    margin-top: 0;
+}
+
+.plg-emd .milkdown .ProseMirror h1 {
+    font-size: 1.75em;
+    line-height: 1.3;
+    margin: 0.6em 0 0.2em;
+}
+
+.plg-emd .milkdown .ProseMirror h2 {
+    font-size: 1.5rem;
+    line-height: 1.3;
+    margin: 0.55em 0 0.2em;
+}
+
+.plg-emd .milkdown .ProseMirror h3 {
+    font-size: 1.25rem;
+    line-height: 1.3;
+    margin: 0.5em 0 0.2em;
+}
+
+/* h4-h6 mirror the browser default cascade the markdown renderer inherits */
+.plg-emd .milkdown .ProseMirror h4 {
+    font-size: 1rem;
+    line-height: 1.3;
+    margin: 0.5em 0 0.2em;
+}
+
+.plg-emd .milkdown .ProseMirror h5 {
+    font-size: 0.83rem;
+    line-height: 1.3;
+    margin: 0.5em 0 0.2em;
+}
+
+.plg-emd .milkdown .ProseMirror h6 {
+    font-size: 0.67rem;
+    line-height: 1.3;
+    margin: 0.5em 0 0.2em;
+}
+
+/* Renderer-like content styling (mirrors .jp-markdown-content) */
+.plg-emd .milkdown .ProseMirror h1 {
+    font-size: 2rem;
+    margin: 0 0 1rem;
+}
+
+.plg-emd .milkdown .ProseMirror h1,
+.plg-emd .milkdown .ProseMirror h2,
+.plg-emd .milkdown .ProseMirror h3,
+.plg-emd .milkdown .ProseMirror h4,
+.plg-emd .milkdown .ProseMirror h5,
+.plg-emd .milkdown .ProseMirror h6 {
+    font-weight: 700;
+}
+
+/* Chrome never paints a caret inside a zero-width inline-block: an empty
+   crepe code block has a collapsed code wrapper, so the caret is invisible
+   until the first keystroke. A minimum width gives the caret a home */
+.plg-emd .milkdown .ProseMirror pre code {
+    min-width: 3px;
+}
+
+.plg-emd .milkdown .ProseMirror table {
+    border-collapse: collapse;
+    background: var(--jp-theme-bg-primary);
+    box-shadow: var(--jp-theme-shadow-md);
+}
+
+.plg-emd .milkdown .ProseMirror table th,
+.plg-emd .milkdown .ProseMirror table td {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--jp-theme-border-color);
+}
+
+.plg-emd .milkdown .ProseMirror table th p,
+.plg-emd .milkdown .ProseMirror table td p {
+    margin: 0;
+    padding: 0;
+}
+
+.plg-emd .milkdown .ProseMirror table th {
+    background: var(--jp-theme-bg-secondary);
+}
+
+/* List indentation and spacing (crepe resets both) */
+.plg-emd .milkdown .ProseMirror ul,
+.plg-emd .milkdown .ProseMirror ol {
+    padding-left: 1.5em;
+    margin: 0.4em 0;
+}
+
+/* Nested lists: no vertical margin inside a list item, the parent li owns the spacing */
+.plg-emd .milkdown .ProseMirror li ul,
+.plg-emd .milkdown .ProseMirror li ol {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+/* List items: no paragraph margins inside, else the text drops below the marker.
+   Note: the p is not necessarily the last child of its content-dom wrapper -
+   a nested ul/ol can follow as a sibling inside the same container */
+.plg-emd .milkdown .milkdown-list-item-block li .children p {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+/* List markers: use a text color (outline is a border color, too faint) and
+   size the label box to the text line instead of a fixed 32px */
+.plg-emd .milkdown .milkdown-list-item-block li {
+    gap: 4px;
+    /* match the paragraph line-height (1.5) so the 1lh marker box is exactly
+       one text line tall - normal/inherited line-height is smaller and was
+       the remaining vertical offset */
+    line-height: 1.5;
+}
+
+.plg-emd .milkdown .milkdown-list-item-block li .label-wrapper {
+    color: var(--crepe-color-on-surface-variant);
+    height: 1lh;
+    width: 18px;
+}
+
+.plg-emd .milkdown .milkdown-list-item-block li .label-wrapper svg {
+    fill: var(--crepe-color-on-surface-variant);
+    width: 15px;
+    height: 15px;
+}
+
+/* crepe's bullet svg draws a small r=3 circle in a 24-unit box: the dot is
+   only a quarter of the icon. Scale the icon up so the dot reads like the
+   rendered markdown disc; checkbox icons use most of their box, so this
+   targets bullets only */
+.plg-emd .milkdown .milkdown-list-item-block li .label-wrapper .label.bullet svg {
+    width: 22px;
+    height: 22px;
+}
+
+.plg-emd .milkdown .milkdown-list-item-block li .label-wrapper .label {
+    height: 1lh;
+    padding: 0;
+    width: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.plg-emd .milkdown .ProseMirror p {
+    margin: 0.4em 0;
+    /* crepe pads every paragraph 4px 0, which offsets text from the content-box
+       top and breaks list-marker and table-cell alignment; margins carry spacing */
+    padding: 0;
+}
+
+/* Math source editing box and preview */
+.plg-emd .plg-emd-math-block-source {
+    font-family: monospace;
+}
+
+.plg-emd .katex-error,
+.plg-emd .plg-emd-math-error {
+    color: var(--jp-theme-color-danger);
+}
+
+/* EOF plugins/edit-markdown/webapp/view/jpulse-common.css */
+
+/* Heading dropdown: the menu floats below the [H] button */
+.plg-emd .plg-emd-heading {
+    position: relative;
+    display: inline-flex;
+}
+
+.plg-emd .plg-emd-heading-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.plg-emd .plg-emd-caret {
+    font-size: 10px;
+    line-height: 1;
+}
+
+.plg-emd .plg-emd-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 1000;
+    /* shrink-to-fit is capped by the narrow toolbar-button containing block,
+       which wrapped long entries (de: 'Überschrift 1'); size to the content */
+    width: max-content;
+    min-width: 140px;
+    background: var(--jp-theme-bg-primary);
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 4px;
+    box-shadow: var(--jp-theme-shadow-md);
+    padding: 4px 0;
+}
+
+.plg-emd .plg-emd-dropdown-item {
+    display: block;
+    width: 100%;
+    white-space: nowrap;
+    padding: 4px 12px;
+    border: 0;
+    background: none;
+    color: var(--jp-theme-text-primary);
+    font-size: 0.9rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.plg-emd .plg-emd-dropdown-item:hover {
+    background: var(--jp-theme-bg-secondary);
+}
+
+.plg-emd .plg-emd-dropdown-item.plg-emd-active {
+    font-weight: 700;
+}
+
+.plg-emd .plg-emd-dropdown-item.plg-emd-level-1 { font-size: 1.25rem; font-weight: 700; }
+.plg-emd .plg-emd-dropdown-item.plg-emd-level-2 { font-size: 1.15rem; font-weight: 700; }
+.plg-emd .plg-emd-dropdown-item.plg-emd-level-3 { font-size: 1.05rem; font-weight: 700; }
+.plg-emd .plg-emd-dropdown-item.plg-emd-level-4 { font-size: 0.95rem; font-weight: 700; }
+.plg-emd .plg-emd-dropdown-item.plg-emd-level-5 { font-size: 0.85rem; font-weight: 700; }
+
+/* Table grid picker dropdown */
+.plg-emd .plg-emd-tablepick {
+    position: relative;
+    display: inline-flex;
+}
+
+.plg-emd .plg-emd-gridpanel {
+    padding: 8px;
+    min-width: 0;
+}
+
+/* The panel is focused on open for arrow-key sizing; the painted cell selection
+   is the visible feedback, so the browser focus ring is noise here */
+.plg-emd .plg-emd-gridpanel:focus,
+.plg-emd .plg-emd-gridpanel:focus-visible {
+    outline: none;
+}
+
+.plg-emd .plg-emd-grid {
+    display: grid;
+    grid-template-columns: repeat(10, 14px);
+    gap: 2px;
+}
+
+.plg-emd .plg-emd-cell {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 2px;
+    background: var(--jp-theme-bg-primary);
+    cursor: pointer;
+}
+
+.plg-emd .plg-emd-cell.plg-emd-active {
+    background: var(--jp-theme-focus-ring);
+    border-color: var(--jp-theme-color-primary);
+}
+
+/* Painted first row reads as the table header row: stronger blue than data cells */
+.plg-emd .plg-emd-cell[data-r="1"].plg-emd-active {
+    background: var(--jp-theme-color-primary);
+    border-color: var(--jp-theme-color-primary);
+}
+
+.plg-emd .plg-emd-gridsize {
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: var(--jp-theme-text-secondary);
+    text-align: center;
+}
+
+/* Link insert mini dialog */
+.plg-emd-linkdialog {
+    position: fixed;
+    z-index: 1100;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 6px;
+    background: var(--jp-theme-bg-primary);
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 4px;
+    box-shadow: var(--jp-theme-shadow-md);
+}
+
+.plg-emd-linkdialog .plg-emd-linkdialog-input {
+    width: 240px;
+}
+
+/* Responsive mode segment: compact glyphs when the toolbar wraps with full labels */
+.plg-emd .plg-emd-seg-short {
+    display: none;
+}
+
+.plg-emd .plg-emd-compact .plg-emd-seg-long {
+    display: none;
+}
+
+.plg-emd .plg-emd-compact .plg-emd-seg-short {
+    display: inline;
+}
+
+/* Math edit input: inside a node-selected atom prosemirror hides the document
+   caret with caret-color transparent and transparent selection - both inherit
+   into the input and must be countered, else users type blind */
+.plg-emd .plg-emd-math-input {
+    caret-color: var(--jp-theme-text-primary);
+    font-family: var(--crepe-font-code, monospace);
+    font-size: 0.9em;
+    color: var(--jp-theme-text-primary);
+    background: var(--jp-theme-bg-secondary);
+    border: 1px solid var(--jp-theme-color-primary);
+    border-radius: 3px;
+    padding: 0 3px;
+}
+
+.plg-emd .plg-emd-math-input::selection {
+    background: var(--jp-theme-focus-ring);
+}
+
+.plg-emd .plg-emd-math-source {
+    caret-color: var(--jp-theme-text-primary);
+}
+
+.plg-emd .plg-emd-math-source::selection {
+    background: var(--jp-theme-focus-ring);
+}
+
+/* Link tooltip: crepe uses the outline border color for icons, too faint.
+   The color/fill live on the svg elements themselves, so they must be
+   overridden there - a container color never reaches them */
+.plg-emd .milkdown .link-edit .link-icon,
+.plg-emd .milkdown .link-preview .link-icon,
+.plg-emd .milkdown .link-display .link-icon {
+    color: var(--jp-theme-text-secondary);
+}
+
+.plg-emd .milkdown .link-edit .link-icon:hover,
+.plg-emd .milkdown .link-preview .link-icon:hover,
+.plg-emd .milkdown .link-display .link-icon:hover {
+    color: var(--jp-theme-text-primary);
+}
+
+/* Depth mirrors crepe's own selectors (.milkdown .milkdown-link-preview>.link-preview...):
+   equal specificity would lose because the lazy-loaded bundle css comes after
+   jpulse-common.css in source order */
+.plg-emd .milkdown .milkdown-link-edit .link-edit .button > svg,
+.plg-emd .milkdown .milkdown-link-preview .link-preview .button > svg,
+.plg-emd .milkdown .milkdown-link-preview .link-preview .link-icon > svg {
+    color: var(--jp-theme-text-secondary);
+    fill: var(--jp-theme-text-secondary);
+}
+
+.plg-emd .milkdown .milkdown-link-edit .link-edit .button:hover > svg,
+.plg-emd .milkdown .milkdown-link-preview .link-preview .button:hover > svg,
+.plg-emd .milkdown .milkdown-link-preview .link-preview .link-icon:hover > svg {
+    color: var(--jp-theme-text-primary);
+    fill: var(--jp-theme-text-primary);
+}
+
+.plg-emd .milkdown .link-edit input,
+.plg-emd .milkdown .link-preview span {
+    color: var(--jp-theme-text-primary);
+}
+
+/* Empty math node placeholder: shows a formula lives here until tex is entered */
+.plg-emd .plg-emd-math-empty {
+    display: inline-block;
+    padding: 0 5px;
+    border: 1px dashed var(--jp-theme-color-primary);
+    border-radius: 3px;
+    color: var(--jp-theme-color-primary);
+    background: var(--jp-theme-bg-secondary);
+    font-size: 0.85em;
+    cursor: text;
+}
+
+/* Toolbar button list editor: custom renderer of the toolbar plugin config field.
+   Rows are not inside .plg-emd (no editor instance on the admin config page) */
+.plg-emd-tbed-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    padding: 2px 0;
+}
+
+.plg-emd-tbed-label {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    flex: 1;
+    cursor: pointer;
+    margin: 0;
+}
+
+.plg-emd-tbed-glyph {
+    display: inline-flex;
+    width: 1.6em;
+    justify-content: center;
+    align-items: center;
+    color: var(--jp-theme-text-secondary);
+}
+
+.plg-emd-tbed-glyph svg {
+    width: 14px;
+    height: 14px;
+}
+
+.plg-emd-tbed-drag {
+    cursor: grab;
+    color: var(--jp-theme-text-secondary);
+    user-select: none;
+    letter-spacing: -2px;
+    padding-right: 2px;
+}
+
+/* Drag-reorder insertion line: shown above or below the hovered row */
+.plg-emd-tbed-drop-before {
+    box-shadow: 0 -2px 0 0 var(--jp-theme-color-primary);
+}
+
+.plg-emd-tbed-drop-after {
+    box-shadow: 0 2px 0 0 var(--jp-theme-color-primary);
+}
+
+/* Token chip popup: follow / edit / remove, mirrors the crepe link popup */
+.plg-emd-token-popup {
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    background: var(--jp-theme-bg-secondary);
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 6px;
+    box-shadow: var(--jp-theme-shadow-md);
+}
+
+.plg-emd-token-popup-label {
+    max-width: 420px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 2px 6px;
+    font-size: 13px;
+    color: var(--jp-theme-text-secondary);
+}
+
+a.plg-emd-token-popup-label {
+    color: var(--jp-theme-color-primary);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+a.plg-emd-token-popup-label:hover {
+    text-decoration: underline;
+}
+
+.plg-emd-token-popup-btn {
+    padding: 2px 6px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--jp-theme-text-primary);
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.plg-emd-token-popup-btn:hover {
+    background: var(--jp-theme-bg-tertiary);
+}
+
+.plg-emd-token-popup-input {
+    width: 260px;
+    padding: 3px 6px;
+    font-size: 13px;
+    font-family: monospace;
+    color: var(--jp-theme-text-primary);
+    background: var(--jp-theme-bg-primary);
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 4px;
+}
+
+/* EOF plugins/edit-markdown/webapp/view/jpulse-common.css */

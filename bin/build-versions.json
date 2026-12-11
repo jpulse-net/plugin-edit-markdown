@@ -1,0 +1,15 @@
+{
+    "comment": "Pinned versions for bin/build-assets. Update only to upgrade the editor library. Each version must have been published at least 7 days before it is added.",
+    "packages": {
+        "esbuild": "0.28.2",
+        "@milkdown/crepe": "7.23.1",
+        "unified": "11.0.5",
+        "remark-parse": "11.0.0",
+        "remark-gfm": "4.0.1",
+        "unist-util-visit": "5.2.0"
+    },
+    "framework": {
+        "vue": "3.5.20",
+        "katex": "0.19.1"
+    }
+}

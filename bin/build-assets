@@ -1,0 +1,43 @@
+#!/bin/bash
+
+# @name            jPulse Framework / Plugins / Edit-Markdown / Bin / Build Assets
+# @tagline         Build the editor bundle into webapp/static/assets/edit-markdown
+# @description     Installs the pinned tools into a throwaway tmp/build folder, runs
+#                  build-assets.js, and removes the folder. Run only to upgrade the
+#                  library or change bin/src. Nothing is added to any package.json
+# @file            plugins/edit-markdown/bin/build-assets
+# @version         1.0.0
+# @release         2026-12-11
+# @repository      https://github.com/jpulse-net/plugin-edit-markdown
+# @author          jPulse Team, https://jpulse.net
+# @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
+# @license         BSL 1.1
+# @genai           90%, Devin, SWE-2.1
+
+set -e
+
+cd "$(dirname "$0")/.."
+PLUGIN_DIR="$(pwd)"
+BUILD_DIR="$PLUGIN_DIR/tmp/build"
+
+echo "## prepare tmp/build"
+mkdir -p "$BUILD_DIR"
+echo '{"name":"edit-markdown-build","private":true}' > "$BUILD_DIR/package.json"
+
+PACKAGES=$(node -e '
+const v = require("'"$PLUGIN_DIR"'/bin/build-versions.json").packages;
+console.log(Object.entries(v).map(([name, ver]) => `${name}@${ver}`).join(" "));
+')
+
+echo "## npm install --no-save $PACKAGES"
+(cd "$BUILD_DIR" && npm install --no-save --ignore-scripts $PACKAGES)
+
+echo "## node bin/build-assets.js"
+node "$PLUGIN_DIR/bin/build-assets.js"
+
+echo "## remove tmp/"
+rm -rf "$PLUGIN_DIR/tmp"
+
+echo "## done"
+
+# EOF plugins/edit-markdown/bin/build-assets

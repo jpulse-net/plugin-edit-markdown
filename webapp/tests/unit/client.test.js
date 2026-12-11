@@ -1,0 +1,952 @@
+/**
+ * @name            jPulse Framework / Plugins / Edit-Markdown / Tests / Unit / Client
+ * @tagline         jPulse.UI.editMarkdown client wrapper tests
+ * @description     load behavior, adapter, source toggle, custom tokens, read-only,
+ *                  and static file checks per W-280
+ * @file            plugins/edit-markdown/webapp/tests/unit/client.test.js
+ * @version         1.0.0
+ * @release         2026-12-11
+ * @repository      https://github.com/jpulse-net/plugin-edit-markdown
+ * @author          jPulse Team, https://jpulse.net
+ * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
+ * @license         BSL 1.1
+ * @genai           90%, Devin, SWE-2.1
+ */
+
+import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
+import { JSDOM } from 'jsdom';
+import fs from 'fs';
+import path from 'path';
+
+const katex = require('katex');
+
+const dom = new JSDOM('<!DOCTYPE html><html><head></head><body></body></html>', {
+    url: 'http://localhost:8080',
+    pretendToBeVisual: true,
+    runScripts: 'outside-only'
+});
+global.window = dom.window;
+global.document = dom.window.document;
+global.HTMLElement = dom.window.HTMLElement;
+global.Node = dom.window.Node;
+global.getComputedStyle = dom.window.getComputedStyle;
+global.MutationObserver = dom.window.MutationObserver;
+global.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+dom.window.requestAnimationFrame = global.requestAnimationFrame;
+
+// jsdom does not implement geometry on Range; prosemirror reads it when scrolling
+// the selection into view after block commands
+const zeroRect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) };
+dom.window.Range.prototype.getClientRects = function getClientRects() {
+    return { length: 1, 0: zeroRect, item: () => zeroRect, [Symbol.iterator]: function* iter() { yield zeroRect; } };
+};
+dom.window.Range.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    return zeroRect;
+};
+
+const root = process.cwd();
+const pluginRoot = path.join(root, 'plugins', 'edit-markdown');
+
+dom.window.eval(fs.readFileSync(path.join(root, 'webapp/static/common/vue/vue.js'), 'utf8'));
+
+let common = fs.readFileSync(path.join(root, 'webapp/view/jpulse-common.js'), 'utf8');
+common = common.replace(/\{\{i18n\.controller\.handlebar\.date\.fromNow\}\}/g, '{}');
+common = common.replace(/\{\{[^}]*\}\}/g, '""');
+dom.window.eval(common);
+
+dom.window.katex = katex;
+
+dom.window.eval(fs.readFileSync(path.join(pluginRoot, 'webapp/static/assets/edit-markdown/edit-markdown.js'), 'utf8'));
+
+// Plugin jpulse-common.js: expand i18n tags the way the server would
+let pluginJs = fs.readFileSync(path.join(pluginRoot, 'webapp/view/jpulse-common.js'), 'utf8');
+pluginJs = pluginJs.replace(/\{\{i18n\.modifierKeys\.ctrl\}\}/g, 'Ctrl');
+pluginJs = pluginJs.replace(/\{\{i18n\.modifierKeys\.alt\}\}/g, 'Alt');
+pluginJs = pluginJs.replace(/\{\{i18n\.modifierKeys\.shift\}\}/g, 'Shift');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.link\}\}/g, 'Link (%SHORTCUT%)');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.bold\}\}/g, 'Bold (%SHORTCUT%)');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.italic\}\}/g, 'Italic (%SHORTCUT%)');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.heading3\}\}/g, 'Heading 3 (%SHORTCUT%)');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.normalText\}\}/g, 'Normal text (%SHORTCUT%)');
+pluginJs = pluginJs.replace(/\{\{i18n\.[^}]*\}\}/g, 'tooltip');
+dom.window.eval(pluginJs);
+
+// Let pending rAF/setTimeout callbacks (prosemirror redraws) flush before jest tears
+// down the environment: a timer that fires post-teardown dispatches through the
+// soft-deleted window, which crashes jest-util instrumentation with a stack overflow
+afterAll(async () => {
+    document.body.textContent = '';
+    await new Promise((resolve) => setTimeout(resolve, 120));
+});
+
+const jPulse = dom.window.jPulse;
+const md = jPulse.UI.editMarkdown;
+const WIKI_TOKEN = { name: 'wiki', pattern: '\\[\\[[^\\]\\n]+\\]\\]' };
+
+function mockSettingsApi(data) {
+    jPulse.api.call = async (url) => {
+        if (url === '/api/1/edit-markdown/settings') {
+            return { success: true, data };
+        }
+        return { success: false };
+    };
+}
+
+describe('load', () => {
+    test('resolves true when libraries, css, and settings are ready', async () => {
+        md._loadPromise = null;
+        mockSettingsApi({ defaultMode: 'visual', allowUserChoice: true, userMode: '', mode: 'visual' });
+        const ok = await md.load();
+        expect(ok).toBe(true);
+        expect(md.settings().mode).toBe('visual');
+    });
+
+    test('runs once: concurrent calls return the same promise', async () => {
+        md._loadPromise = null;
+        const p1 = md.load();
+        const p2 = md.load();
+        expect(p1).toBe(p2);
+        await p1;
+    });
+
+    test('resolves false when the settings API fails, never throws', async () => {
+        md._loadPromise = null;
+        jPulse.api.call = async () => { throw new Error('network down'); };
+        const ok = await md.load();
+        expect(ok).toBe(false);
+    });
+
+    test('does not load Vue when window.Vue exists', async () => {
+        md._loadPromise = null;
+        mockSettingsApi({ defaultMode: 'visual', allowUserChoice: true, userMode: '', mode: 'visual' });
+        const before = document.querySelectorAll('script[src*="vue"]').length;
+        await md.load();
+        const after = document.querySelectorAll('script[src*="vue"]').length;
+        expect(after).toBe(before);
+    });
+
+    test('does not load the bundle script when the lib is already present', async () => {
+        md._loadPromise = null;
+        mockSettingsApi({ defaultMode: 'visual', allowUserChoice: true, userMode: '', mode: 'visual' });
+        const before = document.querySelectorAll('script[src*="edit-markdown.js"]').length;
+        await md.load();
+        const after = document.querySelectorAll('script[src*="edit-markdown.js"]').length;
+        expect(after).toBe(before);
+    });
+});
+
+async function createAdapter(options) {
+    md._loadPromise = null;
+    mockSettingsApi({ defaultMode: 'visual', allowUserChoice: true, userMode: '', mode: 'visual' });
+    await md.load();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const adapter = await md.create(host, { math: true, breaks: true, tokens: [WIKI_TOKEN], ...options });
+    return { adapter, host };
+}
+
+describe('adapter', () => {
+    test('no-op getText returns the input; setText makes a new baseline', async () => {
+        const input = 'hello *world*\nsecond line\n';
+        const { adapter, host } = await createAdapter({ value: input });
+        expect(adapter.getText()).toBe(input);
+        expect(adapter.isDirty()).toBe(false);
+        adapter.setText('replaced\n');
+        expect(adapter.getText()).toBe('replaced\n');
+        expect(adapter.isDirty()).toBe(false);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('markdown mode: plain textarea, getText returns the value as is', async () => {
+        const input = 'some **markdown** text\n';
+        const { adapter, host } = await createAdapter({ value: input, mode: 'markdown' });
+        expect(adapter.getMode()).toBe('markdown');
+        const ta = host.querySelector('textarea');
+        expect(ta).toBeTruthy();
+        expect(ta.value).toBe(input);
+        ta.value = 'changed  \nwith trailing spaces  \n';
+        expect(adapter.getText()).toBe('changed  \nwith trailing spaces  \n');
+        expect(adapter.isDirty()).toBe(true);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('mode auto resolves from the settings API', async () => {
+        md._loadPromise = null;
+        mockSettingsApi({ defaultMode: 'markdown', allowUserChoice: true, userMode: '', mode: 'markdown' });
+        await md.load();
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const adapter = await md.create(host, { value: 'x\n' });
+        expect(adapter.getMode()).toBe('markdown');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('source toggle carries unsaved edits in both directions', async () => {
+        const input = 'first line\n';
+        const { adapter, host } = await createAdapter({ value: input });
+        expect(adapter.getMode()).toBe('visual');
+        // edit in visual mode
+        const visual = adapter._visual();
+        visual.view.dispatch(visual.view.state.tr.insertText('EDITED ', 1));
+        const editedText = adapter.getText();
+        expect(editedText).toContain('EDITED');
+        // to markdown
+        await adapter.setMode('markdown');
+        expect(adapter.getMode()).toBe('markdown');
+        const ta = host.querySelector('textarea');
+        expect(ta.value).toBe(editedText);
+        // edit in markdown mode
+        ta.value = ta.value + 'more text\n';
+        // back to visual
+        await adapter.setMode('visual');
+        expect(adapter.getMode()).toBe('visual');
+        expect(adapter.getText()).toContain('more text');
+        expect(adapter.getText()).toContain('EDITED');
+        adapter.destroy();
+        host.remove();
+    }, 30000);
+
+    test('markdown-visual-markdown round trip with no edit gives the same text', async () => {
+        const input = 'some text with $x$ math and [[token]]\nsecond line\n';
+        const { adapter, host } = await createAdapter({ value: input });
+        await adapter.setMode('markdown');
+        await adapter.setMode('visual');
+        expect(adapter.getText()).toBe(input);
+        adapter.destroy();
+        host.remove();
+    }, 30000);
+
+    test('custom token round trips and Mod+click calls onFollow', async () => {
+        let followed = null;
+        const token = {
+            ...WIKI_TOKEN,
+            render: (raw) => ({ text: raw }),
+            onFollow: (raw) => { followed = raw; }
+        };
+        const input = 'a [[target]] chip\n';
+        const { adapter, host } = await createAdapter({ value: input, tokens: [token] });
+        expect(adapter.getText()).toBe(input);
+        const chip = host.querySelector('.plg-emd-token');
+        expect(chip).toBeTruthy();
+        expect(chip.getAttribute('data-token-value')).toBe('[[target]]');
+        const event = new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+        chip.dispatchEvent(event);
+        expect(followed).toBe('[[target]]');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('Mod+click on a link calls onLinkFollow', async () => {
+        let followed = null;
+        const input = 'a [link](https://example.com) here\n';
+        const { adapter, host } = await createAdapter({ value: input, onLinkFollow: (href) => { followed = href; } });
+        const linkEl = host.querySelector('a[href]');
+        expect(linkEl).toBeTruthy();
+        const event = new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+        linkEl.dispatchEvent(event);
+        expect(followed).toBe('https://example.com');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('read-only: no toolbar, not editable', async () => {
+        const { adapter, host } = await createAdapter({ value: 'read only text\n', readOnly: true });
+        expect(host.querySelector('.plg-emd-toolbar').children.length).toBe(0);
+        expect(host.querySelector('.plg-emd-btn')).toBeNull();
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('Mod+S calls onSave, Escape calls onCancel', async () => {
+        let saved = false;
+        let canceled = false;
+        const { adapter, host } = await createAdapter({
+            value: 'text\n',
+            onSave: () => { saved = true; },
+            onCancel: () => { canceled = true; }
+        });
+        const visual = adapter._visual();
+        const target = visual.view.dom;
+        target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true }));
+        expect(saved).toBe(true);
+        target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(canceled).toBe(true);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('heading command with explicit level sets h1..h5, same level is a nop', async () => {
+        const { adapter, host } = await createAdapter({ value: 'plain text\n' });
+        const visual = adapter._visual();
+        visual.runCommand('heading', { level: 1 });
+        expect(adapter.getText()).toBe('# plain text\n');
+        visual.runCommand('heading', { level: 5 });
+        expect(adapter.getText()).toBe('##### plain text\n');
+        visual.runCommand('heading', { level: 5 });
+        expect(adapter.getText()).toBe('##### plain text\n');
+        visual.runCommand('heading', { level: 0 });
+        expect(adapter.getText()).toBe('plain text\n');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('getActiveBlock reports heading level at the cursor', async () => {
+        const { adapter, host } = await createAdapter({ value: 'plain text\n' });
+        const visual = adapter._visual();
+        expect(visual.getActiveBlock()).toEqual({ type: 'paragraph' });
+        visual.runCommand('heading', { level: 3 });
+        expect(visual.getActiveBlock()).toEqual({ type: 'heading', level: 3 });
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('indent nests the list item, outdent lifts it back', async () => {
+        const input = '- first\n- second\n';
+        const { adapter, host } = await createAdapter({ value: input });
+        const visual = adapter._visual();
+        // Place the cursor inside the second item: sinkListItem needs a preceding sibling
+        const st = visual.view.state;
+        let pos = null;
+        st.doc.descendants((node, nodePos) => {
+            if (node.isText && node.text === 'second') {
+                pos = nodePos;
+            }
+        });
+        expect(pos).not.toBeNull();
+        const sel = st.selection.constructor.create(st.doc, pos);
+        visual.view.dispatch(st.tr.setSelection(sel));
+        expect(visual.runCommand('indent')).toBe(true);
+        expect(adapter.getText()).not.toBe(input);
+        expect(visual.runCommand('outdent')).toBe(true);
+        expect(adapter.getText()).toBe(input);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('toolbar has indent/outdent buttons wired to commands', async () => {
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        expect(host.querySelector('.plg-emd-btn[data-cmd="indent"]')).toBeTruthy();
+        expect(host.querySelector('.plg-emd-btn[data-cmd="outdent"]')).toBeTruthy();
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('shortcut token: %SHORTCUT% resolves OS-aware in the link tooltip', async () => {
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        const btn = host.querySelector('.plg-emd-btn[data-cmd="link"]');
+        expect(btn).toBeTruthy();
+        const tooltip = btn.getAttribute('data-tooltip');
+        // jsdom reports no Mac platform, so the Windows/Linux form is expected
+        expect(tooltip).toBe('Link (Ctrl+K)');
+        expect(host.querySelector('.plg-emd-btn[data-cmd="bold"]').getAttribute('data-tooltip')).toBe('Bold (Ctrl+B)');
+        expect(host.querySelector('.plg-emd-btn[data-cmd="italic"]').getAttribute('data-tooltip')).toBe('Italic (Ctrl+I)');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('shortcut token: buttons without shortcut metadata leave tooltips untouched', async () => {
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        host.querySelectorAll('.plg-emd-btn[data-cmd]').forEach((btn) => {
+            expect(btn.getAttribute('data-tooltip') || '').not.toContain('%SHORTCUT%');
+        });
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('heading dropdown: six items, click applies the level, label follows the cursor', async () => {
+        const { adapter, host } = await createAdapter({ value: 'plain\n' });
+        const btn = host.querySelector('.plg-emd-heading-btn');
+        expect(btn).toBeTruthy();
+        const items = host.querySelectorAll('.plg-emd-dropdown-item');
+        expect(items.length).toBe(6);
+        expect(host.querySelector('.plg-emd-heading-label').textContent).toBe('H');
+        host.querySelector('.plg-emd-dropdown-item[data-level="3"]').click();
+        expect(adapter.getText()).toBe('### plain\n');
+        expect(host.querySelector('.plg-emd-heading-label').textContent).toBe('H3');
+        host.querySelector('.plg-emd-dropdown-item[data-level="0"]').click();
+        expect(adapter.getText()).toBe('plain\n');
+        expect(host.querySelector('.plg-emd-heading-label').textContent).toBe('H');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('quote toggles: wraps plain text, unwraps quoted text', async () => {
+        const { adapter, host } = await createAdapter({ value: 'plain text\n' });
+        const visual = adapter._visual();
+        visual.runCommand('quote');
+        expect(adapter.getText()).toContain('> plain text');
+        visual.runCommand('quote');
+        expect(adapter.getText()).toBe('plain text\n');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('codeBlock toggles: wraps plain text, reverts code block', async () => {
+        const { adapter, host } = await createAdapter({ value: 'plain text\n' });
+        const visual = adapter._visual();
+        visual.runCommand('codeBlock');
+        expect(adapter.getText()).toContain('`');
+        expect(adapter.getText()).toContain('plain text');
+        visual.runCommand('codeBlock');
+        expect(adapter.getText()).toBe('plain text\n');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('indent wraps plain text in a quote, outdent reverts to normal text', async () => {
+        const { adapter, host } = await createAdapter({ value: 'plain text\n' });
+        const visual = adapter._visual();
+        visual.runCommand('indent');
+        expect(adapter.getText()).toContain('> plain text');
+        visual.runCommand('indent');
+        expect(adapter.getText()).toContain('> > plain text');
+        visual.runCommand('outdent');
+        expect(adapter.getText()).toContain('> plain text');
+        expect(adapter.getText()).not.toContain('> > plain text');
+        visual.runCommand('outdent');
+        expect(adapter.getText()).toBe('plain text\n');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('table insertion does not destroy the selected text', async () => {
+        const { adapter, host } = await createAdapter({ value: 'keep this text\n' });
+        const visual = adapter._visual();
+        // select all text
+        const st = visual.view.state;
+        const allSel = st.selection.constructor.create(st.doc, 1, 5);
+        visual.view.dispatch(st.tr.setSelection(allSel));
+        expect(visual.runCommand('table', { rows: 2, cols: 2 })).toBe(true);
+        const text = adapter.getText();
+        expect(text).toContain('keep this text');
+        expect(text).toContain('| A | B |');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('table picker renders a 10x10 grid and click inserts rows x cols', async () => {
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        const btn = host.querySelector('.plg-emd-table-btn');
+        expect(btn).toBeTruthy();
+        btn.click();
+        const cells = host.querySelectorAll('.plg-emd-cell');
+        expect(cells.length).toBe(100);
+        // default preselection is 3x3
+        const active = host.querySelectorAll('.plg-emd-cell.plg-emd-active');
+        expect(active.length).toBe(9);
+        // click row 3 col 4 (r=3 c=4): zero-based index (3-1)*10 + (4-1) = 23
+        cells[23].click();
+        const text = adapter.getText();
+        expect(text).toContain('| A | B | C | D |');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('math button uses the selected text as initial tex', async () => {
+        const { adapter, host } = await createAdapter({ value: 'xy texthere\n' });
+        const visual = adapter._visual();
+        const st = visual.view.state;
+        const sel = st.selection.constructor.create(st.doc, 4, 12);
+        visual.view.dispatch(st.tr.setSelection(sel));
+        visual.runCommand('math');
+        const text = adapter.getText();
+        expect(text).toContain('texthere');
+        expect(text).not.toContain('xy texthere\n');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('math button on empty row, type tex, Enter: serializes clean inline math', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        visual.runCommand('math');
+        // inserting selects the node; prosemirror syncs the selection to the node
+        // view asynchronously through its dom observer, then selectNode opens the input
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const input = host.querySelector('.plg-emd-math-input');
+        expect(input).toBeTruthy();
+        input.value = 'x^2';
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        const text = adapter.getText();
+        expect(text).toContain('$x^2$');
+        expect(text).not.toContain('&#');
+        expect(text).not.toContain('$$$$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('math button toggles: repeated clicks do not pile up atoms', async () => {
+        const { adapter, host } = await createAdapter({ value: 'before after\n' });
+        const visual = adapter._visual();
+        const view = visual.view;
+        const st = view.state;
+        // select 'after' (positions: 'before after' — 'after' starts at 8 in doc coords)
+        const textSel = st.selection.constructor.create(st.doc, 8, 13);
+        view.dispatch(st.tr.setSelection(textSel));
+        // first click: convert selection to a math atom
+        visual.runCommand('math');
+        const countAtoms = () => {
+            let count = 0;
+            view.state.doc.descendants((node) => {
+                if (node.type.name === 'math_inline') {
+                    count += 1;
+                }
+                return true;
+            });
+            return count;
+        };
+        expect(countAtoms()).toBe(1);
+        // second click: cursor is collapsed right after the new atom, so the
+        // toggle unwraps it back to plain text instead of adding another atom
+        visual.runCommand('math');
+        expect(countAtoms()).toBe(0);
+        expect(adapter.getText()).toContain('before after');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('math button toggles an exactly-spanned atom back to plain text', async () => {
+        const { adapter, host } = await createAdapter({ value: 'a $x^2$ z\n' });
+        const visual = adapter._visual();
+        const view = visual.view;
+        // find the atom position
+        let atomPos = null;
+        let atom = null;
+        view.state.doc.descendants((node, pos) => {
+            if (atomPos === null && node.type.name === 'math_inline') {
+                atomPos = pos;
+                atom = node;
+            }
+            return atomPos === null;
+        });
+        expect(atomPos).not.toBeNull();
+        const st = view.state;
+        const spanSel = st.selection.constructor.create(st.doc, atomPos, atomPos + atom.nodeSize);
+        view.dispatch(st.tr.setSelection(spanSel));
+        visual.runCommand('math');
+        let count = 0;
+        view.state.doc.descendants((node) => {
+            if (node.type.name === 'math_inline') {
+                count += 1;
+            }
+            return true;
+        });
+        expect(count).toBe(0);
+        expect(adapter.getText()).toContain('x^2');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('typing $$ converts the line to a math block with a way out below', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        const view = visual.view;
+        // Simulate real typing: input rules live in the handleTextInput chain;
+        // when no rule matches the browser inserts the character, mirrored here
+        const typeText = (text) => {
+            for (const ch of text) {
+                const { from, to } = view.state.selection;
+                const handled = view.someProp('handleTextInput', (f) => f(view, from, to, ch));
+                if (!handled) {
+                    view.dispatch(view.state.tr.insertText(ch));
+                }
+            }
+        };
+        typeText('$$');
+        let blocks = 0;
+        view.state.doc.descendants((node) => {
+            if (node.type.name === 'math_block') {
+                blocks++;
+            }
+        });
+        expect(blocks).toBe(1);
+        // No stray $ text survived anywhere in the document
+        expect(view.state.doc.textContent).not.toContain('$');
+        // A trailing paragraph gives a text position below the atom block
+        const lastChild = view.state.doc.lastChild;
+        expect(lastChild.type.name).toBe('paragraph');
+        typeText('y=x^2');
+        const text = adapter.getText();
+        expect(text).toContain('$$');
+        expect(text).toContain('y=x^2');
+        // Regression for the corruption bug: no lone-$ line merged with the tex
+        expect(text).not.toContain('$y=x^2');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('typing $$ inside a longer line does not convert', async () => {
+        const { adapter, host } = await createAdapter({ value: 'abc\n' });
+        const visual = adapter._visual();
+        const view = visual.view;
+        const end = view.state.doc.content.size;
+        const sel = view.state.selection.constructor.near(view.state.doc.resolve(end - 1), 1);
+        view.dispatch(view.state.tr.setSelection(sel));
+        const typeText = (text) => {
+            for (const ch of text) {
+                const { from, to } = view.state.selection;
+                const handled = view.someProp('handleTextInput', (f) => f(view, from, to, ch));
+                if (!handled) {
+                    view.dispatch(view.state.tr.insertText(ch));
+                }
+            }
+        };
+        typeText('$$');
+        let blocks = 0;
+        view.state.doc.descendants((node) => {
+            if (node.type.name === 'math_block') {
+                blocks++;
+            }
+        });
+        expect(blocks).toBe(0);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('math input ArrowUp/ArrowDown exits edit mode and commits the tex', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        visual.runCommand('math');
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const input = host.querySelector('.plg-emd-math-input');
+        expect(input).toBeTruthy();
+        input.value = 'x^2';
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        expect(host.querySelector('.plg-emd-math-input')).toBeNull();
+        expect(adapter.getText()).toContain('$x^2$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('mathBlock button inserts a block math node after the current block', async () => {
+        const { adapter, host } = await createAdapter({ value: 'keep this\n' });
+        const visual = adapter._visual();
+        const btn = host.querySelector('.plg-emd-btn[data-cmd="mathBlock"]');
+        expect(btn).toBeTruthy();
+        expect(visual.runCommand('mathBlock')).toBe(true);
+        let blocks = 0;
+        visual.view.state.doc.descendants((node) => {
+            if (node.type.name === 'math_block') {
+                blocks++;
+            }
+        });
+        expect(blocks).toBe(1);
+        const text = adapter.getText();
+        expect(text).toContain('keep this');
+        expect(text).toContain('$$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('inline math input grows as you type', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        visual.runCommand('math');
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const input = host.querySelector('.plg-emd-math-input');
+        expect(input).toBeTruthy();
+        const initial = input.size;
+        expect(initial).toBeGreaterThanOrEqual(12);
+        input.value = '\\int_0^1 x^2\\,dx';
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        expect(input.size).toBeGreaterThan(initial);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('link button opens the mini dialog, Enter inserts the link', async () => {
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        const btn = host.querySelector('.plg-emd-btn[data-cmd="link"]');
+        btn.click();
+        const dialog = document.querySelector('.plg-emd-linkdialog');
+        expect(dialog).toBeTruthy();
+        const input = dialog.querySelector('input');
+        input.value = 'https://example.com';
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        expect(document.querySelector('.plg-emd-linkdialog')).toBeNull();
+        expect(adapter.getText()).toContain('https://example.com');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('mode segment carries long and compact labels for responsive shrinking', async () => {
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        const longs = host.querySelectorAll('.plg-emd-seg-long');
+        const shorts = host.querySelectorAll('.plg-emd-seg-short');
+        expect(longs.length).toBe(2);
+        expect(shorts.length).toBe(2);
+        expect(shorts[0].textContent).toBe('Aa');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('heading button click opens and closes the dropdown menu', async () => {
+        const { adapter, host } = await createAdapter({ value: 'plain\n' });
+        const btn = host.querySelector('.plg-emd-heading-btn');
+        const menu = host.querySelector('.plg-emd-dropdown');
+        expect(menu.style.display).toBe('none');
+        btn.click();
+        expect(menu.style.display).toBe('');
+        btn.click();
+        expect(menu.style.display).toBe('none');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
+
+describe('heading dropdown shortcuts', () => {
+    test('items show OS-aware shortcut labels', async () => {
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        const h3 = host.querySelector('.plg-emd-dropdown-item[data-level="3"]');
+        const normal = host.querySelector('.plg-emd-dropdown-item[data-level="0"]');
+        // jsdom reports no Mac platform, so the Windows/Linux form is expected
+        expect(h3.textContent).toBe('Heading 3 (Ctrl+Alt+3)');
+        expect(normal.textContent).toBe('Normal text (Ctrl+Alt+0)');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
+describe('mode segment visibility', () => {
+    async function createWithSettings(settings, options) {
+        md._loadPromise = null;
+        jPulse.api.call = async () => ({ success: true, data: { allowUserChoice: true, userMode: '', mode: 'visual', defaultMode: 'visual', ...settings } });
+        await md.load();
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const adapter = await md.create(host, { value: 'text\n', math: true, ...options });
+        return { adapter, host };
+    }
+
+    test('allowUserChoice false hides the segment by default', async () => {
+        const { adapter, host } = await createWithSettings({ allowUserChoice: false });
+        expect(host.querySelector('.plg-emd-source-toggle')).toBeFalsy();
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('allowUserChoice true shows the segment', async () => {
+        const { adapter, host } = await createWithSettings({ allowUserChoice: true });
+        expect(host.querySelector('.plg-emd-source-toggle')).toBeTruthy();
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('explicit sourceToggle option wins over the admin setting', async () => {
+        const forced = await createWithSettings({ allowUserChoice: false }, { sourceToggle: true });
+        expect(forced.host.querySelector('.plg-emd-source-toggle')).toBeTruthy();
+        forced.adapter.destroy();
+        forced.host.remove();
+        const suppressed = await createWithSettings({ allowUserChoice: true }, { sourceToggle: false });
+        expect(suppressed.host.querySelector('.plg-emd-source-toggle')).toBeFalsy();
+        suppressed.adapter.destroy();
+        suppressed.host.remove();
+    }, 30000);
+});
+
+describe('toolbar resolution', () => {
+    const DEFAULT_LEN = 15;
+
+    test('caller option wins over the admin-configured list', () => {
+        expect(md._resolveToolbar(['code'], ['bold'])).toEqual(['code']);
+        expect(md._resolveToolbar(false, ['bold'])).toBe(false);
+    });
+
+    test('admin list applies exactly: order kept, no additions', () => {
+        expect(md._resolveToolbar(undefined, ['table', 'bold'])).toEqual(['table', 'bold']);
+    });
+
+    test('empty, missing, or non-array admin list falls back to the default set', () => {
+        expect(md._resolveToolbar(undefined, [])).toHaveLength(DEFAULT_LEN);
+        expect(md._resolveToolbar(undefined, null)).toHaveLength(DEFAULT_LEN);
+        expect(md._resolveToolbar(undefined, undefined)).toHaveLength(DEFAULT_LEN);
+        expect(md._resolveToolbar(undefined, 'bold')).toHaveLength(DEFAULT_LEN);
+    });
+
+    test('unknown and duplicate ids are dropped', () => {
+        expect(md._resolveToolbar(undefined, ['bold', 'bogus', 'bold', 'link'])).toEqual(['bold', 'link']);
+    });
+
+    test('a list holding nothing valid falls back to the default set', () => {
+        expect(md._resolveToolbar(undefined, ['bogus'])).toHaveLength(DEFAULT_LEN);
+    });
+
+    test('hidden by default: a button absent from a saved list does not appear', async () => {
+        md._loadPromise = null;
+        jPulse.api.call = async () => ({ success: true, data: { defaultMode: 'visual', allowUserChoice: true, userMode: '', mode: 'visual', toolbar: ['bold', 'link'] } });
+        await md.load();
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const adapter = await md.create(host, { value: 'text\n', math: true });
+        const cmds = Array.from(host.querySelectorAll('.plg-emd-btn[data-cmd]')).map((btn) => btn.dataset.cmd);
+        expect(cmds).toEqual(['bold', 'link']);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('caller toolbar option overrides the admin list in create()', async () => {
+        md._loadPromise = null;
+        jPulse.api.call = async () => ({ success: true, data: { defaultMode: 'visual', allowUserChoice: true, userMode: '', mode: 'visual', toolbar: ['bold'] } });
+        await md.load();
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const adapter = await md.create(host, { value: 'text\n', math: true, toolbar: ['code', 'quote'] });
+        const cmds = Array.from(host.querySelectorAll('.plg-emd-btn[data-cmd]')).map((btn) => btn.dataset.cmd);
+        expect(cmds).toEqual(['code', 'quote']);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
+describe('toolbar config renderer', () => {
+    function mount(value, disabled) {
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const emitted = [];
+        jPulse.plugins.editMarkdown.renderToolbarEditor({
+            container,
+            value,
+            disabled: !!disabled,
+            onChange: (v) => emitted.push(v.slice())
+        });
+        return { container, emitted };
+    }
+
+    test('empty value renders every known button checked in canonical order', () => {
+        const { container } = mount([]);
+        const boxes = container.querySelectorAll('.plg-emd-tbed-check');
+        expect(boxes.length).toBe(15);
+        boxes.forEach((box) => expect(box.checked).toBe(true));
+        container.remove();
+    });
+
+    test('unchecking a row emits the remaining ids in row order', () => {
+        const { container, emitted } = mount([]);
+        const first = container.querySelector('.plg-emd-tbed-check');
+        first.checked = false;
+        first.dispatchEvent(new dom.window.Event('change'));
+        expect(emitted.length).toBe(1);
+        expect(emitted[0]).toHaveLength(14);
+        expect(emitted[0][0]).toBe('bold');
+        expect(emitted[0]).not.toContain('heading');
+        container.remove();
+    });
+
+    function dragDrop(container, fromRow, toRow, clientY) {
+        const rows = container.querySelectorAll('.plg-emd-tbed-row');
+        const handle = rows[fromRow].querySelector('.plg-emd-tbed-drag');
+        rows[toRow].getBoundingClientRect = () => ({ top: 100, height: 20, left: 0, right: 0, bottom: 120, width: 0, x: 0, y: 100, toJSON: () => ({}) });
+        handle.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true, cancelable: true }));
+        rows[toRow].dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true, clientY }));
+    }
+
+    test('drag to upper half inserts before the target row', () => {
+        const { container, emitted } = mount([]);
+        dragDrop(container, 0, 2, 105);
+        expect(emitted.length).toBe(1);
+        // heading before italic: bold, heading, italic, ...
+        expect(emitted[0].slice(0, 3)).toEqual(['bold', 'heading', 'italic']);
+        container.remove();
+    });
+
+    test('drag to lower half inserts after the target row', () => {
+        const { container, emitted } = mount([]);
+        dragDrop(container, 0, 2, 115);
+        expect(emitted.length).toBe(1);
+        // heading after italic: bold, italic, heading, ...
+        expect(emitted[0].slice(0, 3)).toEqual(['bold', 'italic', 'heading']);
+        container.remove();
+    });
+
+    test('drag backwards to upper half inserts before the target row', () => {
+        const { container, emitted } = mount([]);
+        dragDrop(container, 3, 1, 105);
+        expect(emitted.length).toBe(1);
+        // code before bold: heading, code, bold, ...
+        expect(emitted[0].slice(0, 3)).toEqual(['heading', 'code', 'bold']);
+        container.remove();
+    });
+
+    test('drop on the dragged row itself is a nop', () => {
+        const { container, emitted } = mount([]);
+        dragDrop(container, 0, 0, 105);
+        expect(emitted.length).toBe(1);
+        expect(emitted[0][0]).toBe('heading');
+        container.remove();
+    });
+
+    test('dragover marks the insertion line on the hovered row half', () => {
+        const { container } = mount([]);
+        const rows = container.querySelectorAll('.plg-emd-tbed-row');
+        rows[1].getBoundingClientRect = () => ({ top: 100, height: 20, left: 0, right: 0, bottom: 120, width: 0, x: 0, y: 100, toJSON: () => ({}) });
+        rows[1].dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 105 }));
+        expect(rows[1].classList.contains('plg-emd-tbed-drop-before')).toBe(true);
+        rows[1].dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 115 }));
+        expect(rows[1].classList.contains('plg-emd-tbed-drop-after')).toBe(true);
+        expect(rows[1].classList.contains('plg-emd-tbed-drop-before')).toBe(false);
+        container.remove();
+    });
+
+    test('saved partial list renders the rest as unchecked rows', () => {
+        const { container } = mount(['table', 'bold']);
+        const boxes = container.querySelectorAll('.plg-emd-tbed-check');
+        expect(boxes.length).toBe(15);
+        const checked = Array.from(boxes).filter((box) => box.checked).length;
+        expect(checked).toBe(2);
+        container.remove();
+    });
+
+    test('disabled renders no interactive controls', () => {
+        const { container } = mount([], true);
+        expect(container.querySelectorAll('.plg-emd-tbed-drag').length).toBe(0);
+        container.querySelectorAll('.plg-emd-tbed-check').forEach((box) => expect(box.disabled).toBe(true));
+        container.remove();
+    });
+});
+
+describe('static file checks', () => {
+    test('plugin jpulse-common.js has no handlebars tags other than i18n', () => {
+        const raw = fs.readFileSync(path.join(pluginRoot, 'webapp/view/jpulse-common.js'), 'utf8');
+        const stripped = raw.replace(/\{\{i18n\.[^}]*\}\}/g, '');
+        expect(stripped).not.toContain('{{');
+    });
+
+    test('plugin CSS has no hard-coded colors', () => {
+        const css = fs.readFileSync(path.join(pluginRoot, 'webapp/view/jpulse-common.css'), 'utf8');
+        expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+        expect(css).not.toMatch(/\b(?:rgb|hsl)a?\(/);
+    });
+
+    test('plugin CSS references only theme variables the framework defines', () => {
+        // A var() pointing at an undefined --jp-theme-* is invalid at computed-value
+        // time: the declaration drops silently and the style never renders
+        const css = fs.readFileSync(path.join(pluginRoot, 'webapp/view/jpulse-common.css'), 'utf8');
+        const used = [...new Set([...css.matchAll(/var\((--jp-theme-[a-z0-9-]+)/g)].map((m) => m[1]))];
+        const frameworkCss = fs.readFileSync(path.join(root, 'webapp/view/jpulse-common.css'), 'utf8');
+        const themesDir = path.join(root, 'webapp/view/themes');
+        const themeCss = fs.readdirSync(themesDir).filter((f) => f.endsWith('.css'))
+            .map((f) => fs.readFileSync(path.join(themesDir, f), 'utf8')).join('\n');
+        const defined = new Set([...(frameworkCss + '\n' + themeCss).matchAll(/(--jp-theme-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+        const phantom = used.filter((v) => !defined.has(v));
+        expect(phantom).toEqual([]);
+    });
+
+    test('plugin CSS uses only plg-emd classes for its own styling', () => {
+        const css = fs.readFileSync(path.join(pluginRoot, 'webapp/view/jpulse-common.css'), 'utf8')
+            .replace(/\/\*[\s\S]*?\*\//g, '');
+        const classSelectors = css.match(/\.[a-zA-Z][a-zA-Z0-9-]*/g) || [];
+        // .label-wrapper/.label are crepe library classes (list-item feature),
+        // .link-edit/.link-preview/.link-display/.link-icon/.button crepe link-tooltip classes
+        const bad = classSelectors.filter((c) => !c.startsWith('.plg-emd')
+            && !c.startsWith('.milkdown') && !c.startsWith('.katex') && c !== '.ProseMirror'
+            && c !== '.label-wrapper' && c !== '.label' && c !== '.children' && c !== '.bullet' && !c.startsWith('.jp-segment')
+            && c !== '.link-edit' && c !== '.link-preview' && c !== '.link-display' && c !== '.link-icon' && c !== '.button');
+        expect(bad).toEqual([]);
+    });
+});
+
+// EOF plugins/edit-markdown/webapp/tests/unit/client.test.js

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<!--
+ * @name            jPulse Framework / Plugins / Edit-Markdown / WebApp / View / jPulse Plugins / Edit Markdown
+ * @tagline         Markdown Editor plugin overview and live demo
+ * @description     Plugin info page with a live demo editor: math, a sample custom
+ *                  wiki-link token, and the source toggle
+ * @file            plugins/edit-markdown/webapp/view/jpulse-plugins/edit-markdown.shtml
+ * @version         1.0.0
+ * @release         2026-12-11
+ * @repository      https://github.com/jpulse-net/plugin-edit-markdown
+ * @author          jPulse Team, https://jpulse.net
+ * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
+ * @license         BSL 1.1
+ * @genai           90%, Devin, SWE-2.1
+-->
+<html {{appConfig.system.htmlAttrs}}>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown Editor Plugin - {{app.site.shortName}}</title>
+{{file.include "jpulse-header.tmpl"}}
+    <script src="/common/marked/marked.min.js"></script>
+    <style>
+    .local-demo-output {
+        font-family: var(--jp-theme-font-mono, monospace);
+        font-size: 0.85em;
+        white-space: pre-wrap;
+        word-break: break-word;
+        background: var(--jp-theme-bg-secondary);
+        border: 1px solid var(--jp-theme-border-light);
+        border-radius: 6px;
+        padding: 10px 12px;
+        max-height: 320px;
+        overflow: auto;
+    }
+
+    .local-demo-meta {
+        margin-top: 6px;
+        font-size: 0.85em;
+        color: var(--jp-theme-text-muted);
+    }
+
+    .local-demo-error {
+        color: var(--jp-theme-color-danger);
+    }
+
+    .local-demo-rendered {
+        border: 1px solid var(--jp-theme-border-light);
+        border-radius: 6px;
+        padding: 10px 14px;
+    }
+    </style>
+</head>
+<body>
+    {{#component "pluginCards.editMarkdown" order=1}}
+        {{!-- This card is automatically included in the dashboard at jpulse-plugins/index.shtml --}}
+        <a href="/jpulse-plugins/edit-markdown.shtml" class="jp-card-dashboard jp-icon-btn">
+            <div class="jp-icon-container"><svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 21h8"/><path d="m15 5 4 4"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg></div>
+            <h3 class="jp-card-title">Markdown Editor Plugin</h3>
+            <p class="jp-card-description">
+                Visual (WYSIWYG) editor for Markdown text, stored as Markdown
+            </p>
+        </a>
+    {{/component}}
+
+    <div class="jp-main">
+        <div class="jp-container-1000">
+            <div class="jp-page-header">
+                <h1><svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 21h8"/><path d="m15 5 4 4"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg> Markdown Editor Plugin</h1>
+                <span class="jp-subtitle">Visual editor for Markdown text, stored as Markdown</span>
+            </div>
+
+            <!-- Live demo -->
+            <div class="jp-card">
+                <h2>{{i18n.plugin.editMarkdown.demo.title}}</h2>
+                <p>{{i18n.plugin.editMarkdown.demo.intro}}</p>
+                <div id="localDemoEditor"></div>
+                <div class="local-demo-meta" id="localDemoMeta"></div>
+                <div id="localDemoTabs" class="jp-tabs"></div>
+                <div id="panel-demo-markdown" class="jp-panel">
+                    <div class="local-demo-output" id="localDemoOutput"></div>
+                </div>
+                <div id="panel-demo-rendered" class="jp-panel">
+                    <div class="local-demo-rendered jp-markdown-content" id="localDemoRendered"></div>
+                </div>
+                <div class="local-demo-error" id="localDemoError"></div>
+            </div>
+
+            <!-- Quick actions -->
+            <div class="jp-card">
+                <h2>Quick Actions</h2>
+                <div class="local-btn-grid">
+                    {{#if user.isAdmin}}
+                    <a href="/admin/plugin-config.shtml?plugin=edit-markdown" class="jp-btn jp-btn-secondary">
+                        Configure Plugin
+                    </a>
+                    {{/if}}
+                    <a href="/jpulse-docs/installed-plugins/edit-markdown/README" class="jp-btn jp-btn-secondary" target="_blank">
+                        Plugin Docs
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{file.include "jpulse-footer.tmpl"}}
+
+    <script>
+    jPulse.dom.ready(async () => {
+        const metaEl = document.getElementById('localDemoMeta');
+        const outEl = document.getElementById('localDemoOutput');
+        const errEl = document.getElementById('localDemoError');
+        const D = "$";
+        const sample = [
+            "# Demo document",
+            "",
+            "This is a **visual** editor for *Markdown*. Try the toolbar, or type Markdown shortcuts like `## ` or `- `.",
+            "",
+            "- a bullet list",
+            "- with a second item",
+            "- [ ] and a task",
+            "",
+            "| Table | Demo |",
+            "| ----- | ---- |",
+            "| cell  | cell |",
+            "",
+            "Inline math " + D + "x^2 + y^2" + D + " and a block:",
+            "",
+            D + D,
+            "\\int_0^1 x^2\\,dx = \\frac{1}{3}",
+            D + D,
+            "",
+            "Wiki-link tokens: external [[https://twiki.org/][TWiki.org]] plus bare [[https://twiki.org/]], a site URI [[/jpulse-plugins/edit-markdown.shtml#quick-actions][quick actions]], an anchor [[#localDemoRendered][rendered tab]], and an unresolvable [[Home][the home page]] next to a [plain link](https://jpulse.net).",
+            "",
+            "```js",
+            "// fenced code, dollars stay literal: " + D + "5",
+            "```",
+            ""
+        ].join("\n");
+
+        const wikiToken = {
+            name: "wiki",
+            pattern: "\\[\\[[^\\]\\n]+(?:\\]\\[[^\\]\\n]+)?\\]\\]",
+            render: (raw) => {
+                const inner = raw.slice(2, -2);
+                const parts = inner.split("][");
+                return {
+                    text: parts[1] || parts[0],
+                    // Standard jPulse resolution: URLs, anchors, and site URIs link;
+                    // anything else is unresolvable here. A wiki site would resolve
+                    // topic names to its own pages in addition
+                    href: jPulse.markdown.wikiTarget(parts[0]),
+                    title: raw
+                };
+            }
+        };
+
+        const ok = await jPulse.UI.editMarkdown.load();
+        if (!ok) {
+            errEl.textContent = "Editor failed to load; check that the plugin is enabled.";
+            return;
+        }
+        const settings = jPulse.UI.editMarkdown.settings();
+        metaEl.textContent = "mode: " + ((settings && settings.mode) || "visual")
+            + " (site default: " + ((settings && settings.defaultMode) || "visual") + ")";
+
+        const renderedEl = document.getElementById('localDemoRendered');
+        const renderer = jPulse.markdown.createRenderer({ math: true, breaks: true, tokens: [wikiToken] });
+        let debounceTimer = null;
+        const renderOut = (adapter) => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                const md = adapter.getText();
+                outEl.textContent = md;
+                renderedEl.innerHTML = renderer.parse(md);
+            }, 300);
+        };
+        jPulse.UI.tabs.register('localDemoTabs', {
+            tabs: [
+                { id: 'tab-demo-markdown', label: '{{i18n.plugin.editMarkdown.demo.tabMarkdown}}', panelId: 'panel-demo-markdown' },
+                { id: 'tab-demo-rendered', label: '{{i18n.plugin.editMarkdown.demo.tabRendered}}', panelId: 'panel-demo-rendered' }
+            ]
+        }, 'tab-demo-markdown');
+        const adapter = await jPulse.UI.editMarkdown.create(document.getElementById("localDemoEditor"), {
+            value: sample,
+            mode: "auto",
+            breaks: true,
+            math: true,
+            tokens: [wikiToken],
+            onChange: renderOut
+        });
+        renderOut(adapter);
+    });
+    </script>
+</body>
+</html>
+
+<!-- EOF plugins/edit-markdown/webapp/view/jpulse-plugins/edit-markdown.shtml -->

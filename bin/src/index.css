@@ -1,0 +1,19 @@
+/*
+ * @name            jPulse Framework / Plugins / Edit-Markdown / Bin / Src / Index CSS
+ * @tagline         Bundled Crepe CSS, trimmed to the features in use
+ * @description     Imported by index.js; esbuild resolves the package imports
+ * @file            plugins/edit-markdown/bin/src/index.css
+ * @version         1.0.0
+ * @release         2026-12-11
+ */
+
+@import '@milkdown/crepe/theme/frame.css';
+@import '@milkdown/crepe/theme/common/prosemirror.css';
+@import '@milkdown/crepe/theme/common/reset.css';
+@import '@milkdown/crepe/theme/common/link-tooltip.css';
+@import '@milkdown/crepe/theme/common/list-item.css';
+@import '@milkdown/crepe/theme/common/placeholder.css';
+@import '@milkdown/crepe/theme/common/toolbar.css';
+@import '@milkdown/crepe/theme/common/table.css';
+
+/* EOF plugins/edit-markdown/bin/src/index.css */
