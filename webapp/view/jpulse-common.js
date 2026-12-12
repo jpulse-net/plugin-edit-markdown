@@ -5,8 +5,8 @@
  *                  (getText, setText, isDirty, getMode, setMode, focus, destroy) is the
  *                  single code path for visual and Markdown mode
  * @file            plugins/edit-markdown/webapp/view/jpulse-common.js
- * @version         1.0.0
- * @release         2026-12-11
+ * @version         1.0.1
+ * @release         2026-12-12
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -714,10 +714,12 @@
                 }
                 if (isModKey(event) && (event.key === 's' || event.key === 'Enter')) {
                     event.preventDefault();
+                    event.stopPropagation();
                     if (typeof options.onSave === 'function') {
                         options.onSave(adapter);
                     }
                 } else if (event.key === 'Escape' && typeof options.onCancel === 'function') {
+                    event.stopPropagation();
                     options.onCancel(adapter);
                 }
             });

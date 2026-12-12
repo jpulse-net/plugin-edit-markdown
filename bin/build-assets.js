@@ -7,8 +7,8 @@
  *                  codemirror end up in the bundle. Copies license files of every
  *                  bundled package. Output is committed under webapp/static/assets
  * @file            plugins/edit-markdown/bin/build-assets.js
- * @version         1.0.0
- * @release         2026-12-11
+ * @version         1.0.1
+ * @release         2026-12-12
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -106,6 +106,7 @@ const result = await esbuild.build({
     loader: {
         '.css': 'css'
     },
+    legalComments: 'none',
     logLevel: 'silent'
 });
 

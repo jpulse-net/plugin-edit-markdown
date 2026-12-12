@@ -3,7 +3,7 @@
   "esbuild": "0.28.2",
   "vue": "framework 3.5.20 (not bundled)",
   "katex": "framework 0.19.1 (not bundled)",
-  "builtAt": "2026-12-11T07:51:12.484Z",
+  "builtAt": "2026-12-12T07:59:09.874Z",
   "packages": {
     "@floating-ui/core": "1.8.0",
     "@floating-ui/dom": "1.8.0",

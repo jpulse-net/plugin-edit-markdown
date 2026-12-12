@@ -1,4 +1,4 @@
-# jPulse Docs / Installed Plugins / Edit Markdown Plugin v1.0.0
+# jPulse Docs / Installed Plugins / Edit Markdown Plugin v1.0.1
 
 A visual (WYSIWYG) editor for Markdown text, stored as Markdown. A user does not need to know Markdown to write formatted text; the text on disk stays plain Markdown, so users of the visual editor, users of the plain Markdown textarea, and AI agents all read and write the same text.
 
@@ -88,7 +88,7 @@ const wikiToken = {
 };
 ```
 
-Tokens are masked in the source before parsing and restored after it, so no markdown rule - including autolinking and reference-link resolution - ever sees or corrupts their internals; inside code and HTML the mask restores verbatim, so code spans, code blocks, math, and raw HTML never produce chips. A token written inside math is part of the formula. Tokens round-trip byte for byte; typing the closing bracket completes a token in the visual editor. A chip shows the rendered text without pill styling; hover or click opens the popup (copy, follow, edit raw text, remove keeping the label).
+Tokens are masked in the source before parsing and restored after it, so no markdown rule - including autolinking and reference-link resolution - ever sees or corrupts their internals; inside code and HTML the mask restores verbatim, so code spans, code blocks, math, and raw HTML never produce chips. A token written inside math is part of the formula. Tokens round-trip byte for byte; typing the closing bracket completes a token in the visual editor. Pasted Markdown is masked before parsing the same way, and programmatically inserted token text forms chips after insertion. A chip shows the rendered text without pill styling; hover or click opens the popup (copy, follow, edit raw text, remove keeping the label).
 
 ### Math
 
@@ -103,11 +103,13 @@ With `math: true`, inline math shows typeset and switches to its LaTeX source wh
 ## Known limitations
 
 - **Reference-style links** (`[text][id]` with `[id]: url` definitions) do not survive: the parser resolves them to inline links and drops the definition lines. Inline links are unaffected.
+- Literal square brackets that are not valid tokens may be serialized with backslash escapes. This is intentional: the escapes keep plain bracket text from being reinterpreted as Markdown links or token syntax on the next load.
 - Link creation asks for the URL in a small prompt; existing links are edited in place.
 - Out of scope: image upload and editing, real-time co-editing, equation numbering and mhchem, syntax highlighting in code blocks.
 
 ## Plugin releases
 
+- **1.0.1, W-282, 2026-12-12 - Bugfix release**: custom token typing completion works for multi-alternative patterns, pasted and programmatically inserted token text forms chips in normal text, the visual editor honors `placeholder`, inline math typing completion works, and editor save/cancel keys no longer bubble to host-page handlers. Requires jPulse >= 2.0.27 for contenteditable-safe dialog keyboard handling. The generated bundle no longer embeds source-header or license-comment blocks; package license texts remain in `licenses/`.
 - **1.0.0, W-280, 2026-12-11 - Initial release**: WYSIWYG editor for Markdown with Markdown storage. Milkdown bundle served locally (no CDN), Vue and KaTeX shared from the framework, custom inline tokens, block-by-block minimal-diff save, visual or Markdown mode per plugin default and per user choice. Requires jPulse >= 2.0.26.
 
 <!-- EOF plugins/edit-markdown/docs/README.md -->

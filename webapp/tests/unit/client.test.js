@@ -4,8 +4,8 @@
  * @description     load behavior, adapter, source toggle, custom tokens, read-only,
  *                  and static file checks per W-280
  * @file            plugins/edit-markdown/webapp/tests/unit/client.test.js
- * @version         1.0.0
- * @release         2026-12-11
+ * @version         1.0.1
+ * @release         2026-12-12
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -145,6 +145,27 @@ async function createAdapter(options) {
     return { adapter, host };
 }
 
+function typeText(view, text) {
+    for (const ch of text) {
+        const { from, to } = view.state.selection;
+        const handled = view.someProp('handleTextInput', (f) => f(view, from, to, ch));
+        if (!handled) {
+            view.dispatch(view.state.tr.insertText(ch));
+        }
+    }
+}
+
+function countInlineNodes(view, typeName) {
+    let count = 0;
+    view.state.doc.descendants((node) => {
+        if (node.type.name === typeName) {
+            count++;
+        }
+        return true;
+    });
+    return count;
+}
+
 describe('adapter', () => {
     test('no-op getText returns the input; setText makes a new baseline', async () => {
         const input = 'hello *world*\nsecond line\n';
@@ -260,9 +281,12 @@ describe('adapter', () => {
         host.remove();
     }, 20000);
 
-    test('Mod+S calls onSave, Escape calls onCancel', async () => {
+    test('Mod+S calls onSave, Escape calls onCancel, handled keys do not bubble', async () => {
         let saved = false;
         let canceled = false;
+        let bubbled = 0;
+        const onDocumentKeydown = () => { bubbled++; };
+        document.addEventListener('keydown', onDocumentKeydown);
         const { adapter, host } = await createAdapter({
             value: 'text\n',
             onSave: () => { saved = true; },
@@ -274,6 +298,8 @@ describe('adapter', () => {
         expect(saved).toBe(true);
         target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         expect(canceled).toBe(true);
+        expect(bubbled).toBe(0);
+        document.removeEventListener('keydown', onDocumentKeydown);
         adapter.destroy();
         host.remove();
     }, 20000);
@@ -536,6 +562,107 @@ describe('adapter', () => {
         });
         expect(count).toBe(0);
         expect(adapter.getText()).toContain('x^2');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('typing both alternatives of a two-form token pattern converts them to chips', async () => {
+        const altToken = {
+            name: 'wiki',
+            pattern: '\\[\\[(?:http|HTTP|\\/|[0-9a-f]{8}-|[a-z0-9_-]+#|#)[^\\]]*\\]\\]|\\[\\[(?:http|HTTP|\\/|[0-9a-f]{8}-|[a-z0-9_-]+#|#)[^\\]\\[]*\\]\\[[^\\]]*\\]\\]'
+        };
+        for (const raw of ['[[#probe]]', '[[#probe|Probe label]]', '[[#probe][Probe label]]']) {
+            const { adapter, host } = await createAdapter({ value: '', tokens: [altToken] });
+            const visual = adapter._visual();
+            typeText(visual.view, raw);
+            expect(countInlineNodes(visual.view, 'jp_token')).toBe(1);
+            expect(adapter.getText()).toContain(raw);
+            expect(adapter.getText()).not.toContain('\\[\\[');
+            adapter.destroy();
+            host.remove();
+        }
+    }, 30000);
+
+    test('programmatically inserted token text becomes a chip', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        visual.view.dispatch(visual.view.state.tr.insertText('see [[target]] end', 1));
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(1);
+        expect(adapter.getText()).toContain('[[target]]');
+        expect(adapter.getText()).not.toContain('\\[\\[');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('programmatic insertion into existing text still tokenizes only the inserted tokens', async () => {
+        const { adapter, host } = await createAdapter({ value: 'start.\n' });
+        const visual = adapter._visual();
+        const insertPos = visual.view.state.doc.content.size - 1;
+        visual.view.dispatch(visual.view.state.tr.insertText(' See [[one]] and [[two]]', insertPos));
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(2);
+        expect(adapter.getText()).toContain('[[one]]');
+        expect(adapter.getText()).toContain('[[two]]');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('plain-text paste is parsed with token masking before markdown parsing', async () => {
+        const altToken = {
+            name: 'wiki',
+            pattern: '\\[\\[#[^\\]\\n]+\\]\\]|\\[\\[#[^\\]\\[\\n]+\\]\\[[^\\]\\n]+\\]\\]'
+        };
+        const raw = 'see [[#probe][*bold* label]] and $x^2$ end';
+        const { adapter, host } = await createAdapter({ value: '', tokens: [altToken] });
+        const visual = adapter._visual();
+        const event = {
+            clipboardData: {
+                getData: (type) => (type === 'text/plain' ? raw : '')
+            }
+        };
+        const handled = visual.view.someProp('handlePaste', (f) => f(visual.view, event));
+        expect(handled).toBe(true);
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(1);
+        expect(countInlineNodes(visual.view, 'math_inline')).toBe(1);
+        expect(adapter.getText()).toContain(raw);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('token text inside pasted inline code stays code, not a chip', async () => {
+        const raw = 'code `[[#probe]]` end';
+        const altToken = {
+            name: 'wiki',
+            pattern: '\\[\\[#[^\\]\\n]+\\]\\]'
+        };
+        const { adapter, host } = await createAdapter({ value: '', tokens: [altToken] });
+        const visual = adapter._visual();
+        const event = {
+            clipboardData: {
+                getData: (type) => (type === 'text/plain' ? raw : '')
+            }
+        };
+        visual.view.someProp('handlePaste', (f) => f(visual.view, event));
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(0);
+        expect(adapter.getText()).toContain(raw);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('visual placeholder decorates an empty editor with the configured text', async () => {
+        const { adapter, host } = await createAdapter({ value: '', placeholder: 'Write details' });
+        const placeholderEl = host.querySelector('.crepe-placeholder');
+        expect(placeholderEl).toBeTruthy();
+        expect(placeholderEl.getAttribute('data-placeholder')).toBe('Write details');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('typing inline math converts it to a math atom and preserves the prefix', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, 'see $x^2$ ');
+        expect(countInlineNodes(visual.view, 'math_inline')).toBe(1);
+        expect(adapter.getText()).toContain('see $x^2$');
         adapter.destroy();
         host.remove();
     }, 20000);

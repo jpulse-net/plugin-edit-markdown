@@ -1,12 +1,12 @@
 {
     "name": "edit-markdown",
     "npmPackage": "@jpulse-net/plugin-edit-markdown",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M13 21h8\"/><path d=\"m15 5 4 4\"/><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/></svg>",
     "summary": "WYSIWYG editor for Markdown text, stored as Markdown",
     "description": "<p>Gives users a visual editor for Markdown text, so they do not need to know Markdown syntax.</p><ul><li><strong>Markdown storage:</strong> text is stored as Markdown only, so visual editor users, Markdown textarea users, and AI agents read and write the same text</li><li><strong>Small diffs:</strong> unchanged blocks keep their original source text byte for byte, so change history shows only the lines that were touched</li><li><strong>Same dialect as the renderer:</strong> agrees with <code>jPulse.markdown.createRenderer</code>, including the math rule and line-break handling</li><li><strong>Custom tokens:</strong> sites can register inline syntax (wiki-links, mentions, template tags) the editor keeps byte for byte</li><li><strong>Air-gapped:</strong> every library is served locally, no internet access needed</li></ul>",
     "author": "jPulse Team <team@jpulse.net>",
-    "jpulseVersion": ">=2.0.26",
+    "jpulseVersion": ">=2.0.27",
     "autoEnable": false,
     "dependencies": {
         "npm": {},

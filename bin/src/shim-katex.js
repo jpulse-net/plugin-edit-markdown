@@ -4,8 +4,8 @@
  * @description     esbuild aliases 'katex' to this module, so the editor bundle uses the
  *                  framework KaTeX from /common/katex/ instead of a second copy
  * @file            plugins/edit-markdown/bin/src/shim-katex.js
- * @version         1.0.0
- * @release         2026-12-11
+ * @version         1.0.1
+ * @release         2026-12-12
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/

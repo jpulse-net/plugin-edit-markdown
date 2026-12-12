@@ -1,4 +1,4 @@
-# jPulse Framework / Plugins / Edit Markdown Plugin v1.0.0
+# jPulse Framework / Plugins / Edit Markdown Plugin v1.0.1
 
 WYSIWYG editor for Markdown text, stored as Markdown. Users who know Markdown and users who do not edit the same text, as do AI agents. Unchanged blocks keep their original source text byte for byte, so change history shows only the lines that were touched.
 
@@ -6,7 +6,7 @@ The editor agrees with the framework renderer `jPulse.markdown.createRenderer`: 
 
 `package.json` has no runtime dependencies. The editor bundle is committed under `webapp/static/assets/edit-markdown`, built once by `bin/build-assets` (run only to upgrade the library). Installing the plugin never builds anything, and an air-gapped install works with no internet access.
 
-Requires jPulse `>=2.0.26` (extendDisplaySchema for the user setting, wikiTarget and the renderer tokens option for wiki-links; LaTeX math rule and shared KaTeX since 2.0.25).
+Requires jPulse `>=2.0.27` (extendDisplaySchema for the user setting, wikiTarget and the renderer tokens option for wiki-links; contenteditable-safe dialog keyboard handling for visual editors in modal dialogs).
 
 Site admin and site developer documentation is in [docs/README.md](docs/README.md).
 
@@ -79,6 +79,7 @@ Other things to be aware of:
 
 ## Plugin releases
 
+- **1.0.1, W-282, 2026-12-12 - Bugfix release**: custom token typing completion works for multi-alternative patterns, pasted and programmatically inserted token text forms chips in normal text, the visual editor honors `placeholder`, inline math typing completion works, and editor save/cancel keys no longer bubble to host-page handlers. Requires jPulse >= 2.0.27 for contenteditable-safe dialog keyboard handling. The generated bundle no longer embeds source-header or license-comment blocks; package license texts remain in `licenses/`.
 - **1.0.0, W-280, 2026-12-11 - Initial release**: WYSIWYG editor for Markdown with Markdown storage. Milkdown bundle served locally (no CDN), Vue and KaTeX shared from the framework, custom inline tokens, block-by-block minimal-diff save, visual or Markdown mode per plugin default and per user choice. Requires jPulse >= 2.0.26.
 
 <!-- EOF plugins/edit-markdown/README.md -->

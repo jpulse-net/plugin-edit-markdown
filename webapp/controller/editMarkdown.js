@@ -5,8 +5,8 @@
  *                  from fresh plugin config and the signed-in user's setting;
  *                  the user settings card visibility follows allowUserChoice
  * @file            plugins/edit-markdown/webapp/controller/editMarkdown.js
- * @version         1.0.0
- * @release         2026-12-11
+ * @version         1.0.1
+ * @release         2026-12-12
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/

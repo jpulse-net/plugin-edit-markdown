@@ -4,8 +4,8 @@
  * @description     createVisualEditor: Crepe with trimmed features, jPulse markdown
  *                  dialect plugins, node views, and the getText/setText/isDirty adapter
  * @file            plugins/edit-markdown/bin/src/editor.js
- * @version         1.0.0
- * @release         2026-12-11
+ * @version         1.0.1
+ * @release         2026-12-12
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -17,11 +17,12 @@ import { CrepeBuilder } from '@milkdown/crepe/builder';
 import { table } from '@milkdown/crepe/feature/table';
 import { listItem } from '@milkdown/crepe/feature/list-item';
 import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
-import { remarkStringifyOptionsCtx, editorViewCtx, parserCtx } from '@milkdown/kit/core';
+import { placeholder } from '@milkdown/crepe/feature/placeholder';
+import { remarkStringifyOptionsCtx, editorViewCtx, parserCtx, schemaCtx, editorViewOptionsCtx } from '@milkdown/kit/core';
 import { $remark, $inputRule, $view, $prose, replaceAll, getMarkdown } from '@milkdown/kit/utils';
-import { nodeRule } from '@milkdown/kit/prose';
+import { isTextOnlySlice } from '@milkdown/kit/prose';
 import { InputRule } from '@milkdown/kit/prose/inputrules';
-import { Fragment } from '@milkdown/kit/prose/model';
+import { Fragment, DOMParser, DOMSerializer } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { toggleMark, setBlockType, wrapIn, lift } from '@milkdown/kit/prose/commands';
 import { wrapInList, sinkListItem, liftListItem } from '@milkdown/kit/prose/schema-list';
@@ -58,10 +59,118 @@ const OUTPUT_STYLE = {
     tableCellPadding: false
 };
 
+function tokenSource(pattern) {
+    return pattern instanceof RegExp ? pattern.source : String(pattern);
+}
+
+function compileTokenDefs(tokens) {
+    const compiled = [];
+    for (const token of tokens || []) {
+        if (!token || !token.name || !token.pattern) {
+            continue;
+        }
+        const source = tokenSource(token.pattern);
+        try {
+            compiled.push({
+                name: token.name,
+                source,
+                inputRe: new RegExp('(?:' + source + ')$'),
+                scanRe: new RegExp(source, 'g')
+            });
+        } catch (e) {
+            // Invalid host-supplied patterns are ignored, same as invalid input rules before
+        }
+    }
+    return compiled;
+}
+
+function dispatchPasteSlice(view, slice) {
+    const node = isTextOnlySlice(slice);
+    if (node) {
+        view.dispatch(view.state.tr.replaceSelectionWith(node, true));
+        return true;
+    }
+    try {
+        view.dispatch(view.state.tr.replaceSelection(slice));
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function tokenMatchesInText(text, tokenDefs) {
+    const chosen = [];
+    for (const token of tokenDefs) {
+        token.scanRe.lastIndex = 0;
+        let match;
+        while ((match = token.scanRe.exec(text)) !== null) {
+            if (!match[0]) {
+                token.scanRe.lastIndex++;
+                continue;
+            }
+            const start = match.index;
+            const end = start + match[0].length;
+            const overlaps = chosen.some((item) => start < item.end && end > item.start);
+            if (!overlaps) {
+                chosen.push({ start, end, raw: match[0], name: token.name });
+            }
+        }
+    }
+    return chosen.sort((a, b) => b.start - a.start);
+}
+
+function insertedRanges(transactions, docSize) {
+    const ranges = [];
+    transactions.forEach((tr, trIndex) => {
+        if (!tr.docChanged) {
+            return;
+        }
+        tr.steps.forEach((step, stepIndex) => {
+            const stepMap = tr.mapping.maps[stepIndex];
+            if (!stepMap) {
+                return;
+            }
+            stepMap.forEach((oldStart, oldEnd, newStart, newEnd) => {
+                if (newEnd <= newStart) {
+                    return;
+                }
+                let start = newStart;
+                let end = newEnd;
+                for (let i = stepIndex + 1; i < tr.steps.length; i++) {
+                    start = tr.mapping.maps[i].map(start, 1);
+                    end = tr.mapping.maps[i].map(end, -1);
+                }
+                for (let i = trIndex + 1; i < transactions.length; i++) {
+                    start = transactions[i].mapping.map(start, 1);
+                    end = transactions[i].mapping.map(end, -1);
+                }
+                start = Math.max(0, Math.min(docSize, start));
+                end = Math.max(0, Math.min(docSize, end));
+                if (end > start) {
+                    ranges.push({ start, end });
+                }
+            });
+        });
+    });
+    ranges.sort((a, b) => a.start - b.start);
+    const merged = [];
+    for (const range of ranges) {
+        const last = merged[merged.length - 1];
+        if (last && range.start <= last.end) {
+            last.end = Math.max(last.end, range.end);
+        } else {
+            merged.push({ ...range });
+        }
+    }
+    return merged;
+}
+
+const tokenScanKey = new PluginKey('jpTokenAutoForm');
+
 /**
  * Create a visual markdown editor in the given element.
  * @param {HTMLElement} root - Host element
- * @param {Object} options - value, breaks, math, tokens, readOnly, toolbarButtons, onChange
+ * @param {Object} options - value, breaks, math, tokens, readOnly, placeholder, toolbarButtons, onChange
  * @returns {Promise<Object>} Handle with getText, setText, isDirty, destroy, crepe, dialect
  */
 export async function createVisualEditor(root, options = {}) {
@@ -80,16 +189,34 @@ export async function createVisualEditor(root, options = {}) {
         math: useMath
     };
 
-    const masked = maskMath(value, useMath);
-    dialect.originals = masked.originals;
-    const tokenMasked = maskTokens(masked.text, tokens);
-    dialect.tokenOriginals = tokenMasked.originals;
+    const tokenDefs = compileTokenDefs(tokens);
+    const maskMarkdown = (text) => {
+        const mathMasked = maskMath(text, useMath);
+        const tokenMasked = maskTokens(mathMasked.text, tokens);
+        return {
+            text: tokenMasked.text,
+            mathOriginals: mathMasked.originals,
+            tokenOriginals: tokenMasked.originals
+        };
+    };
+    const setDialectOriginals = (mathOriginals, tokenOriginals) => {
+        dialect.originals.length = 0;
+        dialect.originals.push(...mathOriginals);
+        dialect.tokenOriginals.length = 0;
+        dialect.tokenOriginals.push(...tokenOriginals);
+    };
 
-    const builder = new CrepeBuilder({ root, defaultValue: tokenMasked.text });
+    const initialMasked = maskMarkdown(value);
+    setDialectOriginals(initialMasked.mathOriginals, initialMasked.tokenOriginals);
+
+    const builder = new CrepeBuilder({ root, defaultValue: initialMasked.text });
 
     builder.addFeature(listItem, {});
     builder.addFeature(linkTooltip, {});
     builder.addFeature(table, {});
+    if (typeof options.placeholder === 'string' && options.placeholder) {
+        builder.addFeature(placeholder, { text: options.placeholder, mode: 'doc' });
+    }
     // No crepe toolbar feature: the plugin jpulse-common.js renders the one
     // small toolbar row per the W-280 spec
 
@@ -137,16 +264,72 @@ export async function createVisualEditor(root, options = {}) {
             return jpTokenViewWithTokens(dialect.tokens)(node, view, getPos);
         }));
 
+    // Plain-text paste goes through the markdown parser in crepe's clipboard plugin.
+    // Mask math and custom tokens before that parse, exactly as on load; otherwise
+    // pasted markdown tokenizes brackets and emphasis inside token labels instead of
+    // reconstructing the atom nodes. A direct editor-view prop is needed because
+    // prosemirror gives direct props precedence over the clipboard plugin's prop;
+    // returning false falls through to the plugin for HTML, files, and code blocks.
+    const parseMaskedMarkdown = (text, parser) => {
+        const previousMath = dialect.originals.slice();
+        const previousTokens = dialect.tokenOriginals.slice();
+        const maskedNow = maskMarkdown(text);
+        setDialectOriginals(maskedNow.mathOriginals, maskedNow.tokenOriginals);
+        try {
+            return parser(maskedNow.text);
+        } finally {
+            setDialectOriginals(previousMath, previousTokens);
+        }
+    };
+
+    builder.editor.config((ctx) => {
+        ctx.update(editorViewOptionsCtx, (prev) => ({
+            ...prev,
+            handlePaste: (view, event) => {
+                const clipboardData = event.clipboardData;
+                const editable = view.props.editable ? view.props.editable(view.state) : true;
+                if (!editable || !clipboardData) {
+                    return false;
+                }
+                if (view.state.selection.$from.node().type.spec.code) {
+                    return false;
+                }
+                const text = clipboardData.getData('text/plain');
+                const html = clipboardData.getData('text/html');
+                if (!text || html || clipboardData.getData('vscode-editor-data')) {
+                    return false;
+                }
+                const parser = ctx.get(parserCtx);
+                const schema = ctx.get(schemaCtx);
+                const doc = parseMaskedMarkdown(text, parser);
+                if (!doc || typeof doc === 'string') {
+                    return false;
+                }
+                const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content);
+                const slice = DOMParser.fromSchema(schema).parseSlice(dom);
+                return dispatchPasteSlice(view, slice);
+            }
+        }));
+    });
+
     // Typing completion for inline math: $x$ then space. Uses the W-278 opening context
     // loosely; the authoritative check happens on the next load through findSpans.
-    const mathInlineInputRule = $inputRule((ctx) => nodeRule(
+    // nodeRule cannot be used here: its first capture group is the node-content
+    // convention, while this regex uses group 1 for the opening-context prefix.
+    const mathInlineInputRule = $inputRule((ctx) => new InputRule(
         /(^|[^\p{L}\p{N}\\$])\$([^\s$](?:[^$]*[^\s$])?)\$$/u,
-        mathInlineSchema.type(ctx),
-        {
-            getAttr: (match) => {
-                const tex = match[2] || '';
-                return { tex, value: mathSource(tex, false, false), display: false };
+        (state, match, start, end) => {
+            const type = mathInlineSchema.type(ctx);
+            if (!type) {
+                return null;
             }
+            const tex = match[2] || '';
+            const node = type.createAndFill({ tex, value: mathSource(tex, false, false), display: false });
+            if (!node) {
+                return null;
+            }
+            const prefixLength = (match[1] || '').length;
+            return state.tr.replaceRangeWith(start + prefixLength, end, node);
         }
     ));
 
@@ -291,22 +474,103 @@ export async function createVisualEditor(root, options = {}) {
     }));
     builder.editor.use(mathVerticalNav);
 
-    // Token completion input rule: finishing a pattern turns it into a token
-    for (const token of dialect.tokens) {
-        if (!token || !token.pattern) {
-            continue;
-        }
-        const source = token.pattern instanceof RegExp ? token.pattern.source : String(token.pattern);
-        let re;
-        try {
-            re = new RegExp(source + '$');
-        } catch (e) {
-            continue;
-        }
-        const inputRule = $inputRule((ctx) => nodeRule(re, jpTokenSchema.type(ctx), {
-            getAttr: (match) => ({ value: match[0], tokenName: token.name })
+    // Token completion input rule: finishing a pattern turns it into a token.
+    // The end anchor must apply to the whole pattern, not only to the last
+    // alternative: plain concatenation compiles formA|formB as formA|formB$.
+    // nodeRule cannot be used either: it treats capture group 1 as the node
+    // content and drops matches whose first alternation capture is empty.
+    for (const token of tokenDefs) {
+        const inputRule = $inputRule((ctx) => new InputRule(token.inputRe, (state, match, start, end) => {
+            const type = jpTokenSchema.type(ctx);
+            if (!type || !match[0]) {
+                return null;
+            }
+            const node = type.createAndFill({ value: match[0], tokenName: token.name });
+            if (!node) {
+                return null;
+            }
+            return state.tr.replaceRangeWith(start, end, node);
         }));
         builder.editor.use(inputRule);
+    }
+
+    // Programmatic insertion is not an input-rule path. Scan only the inserted
+    // ranges of each transaction and form tokens there; scanning the document at
+    // large would re-tokenize escaped bracket text that was loaded intentionally.
+    if (tokenDefs.length) {
+        const tokenAutoForm = $prose((ctx) => new Plugin({
+            key: tokenScanKey,
+            appendTransaction: (transactions, oldState, newState) => {
+                if (!transactions.some((tr) => tr.docChanged)
+                    || transactions.every((tr) => tr.getMeta(tokenScanKey))) {
+                    return null;
+                }
+                const type = jpTokenSchema.type(ctx);
+                if (!type) {
+                    return null;
+                }
+                const docSize = newState.doc.content.size;
+                const ranges = insertedRanges(transactions, docSize);
+                if (!ranges.length) {
+                    return null;
+                }
+                const targets = new Map();
+                for (const range of ranges) {
+                    newState.doc.nodesBetween(range.start, range.end, (node, pos) => {
+                        if (!node.isText) {
+                            return true;
+                        }
+                        const nodeEnd = pos + node.nodeSize;
+                        const from = Math.max(range.start, pos);
+                        const to = Math.min(range.end, nodeEnd);
+                        if (to <= from) {
+                            return false;
+                        }
+                        if (!targets.has(pos)) {
+                            targets.set(pos, { node, pos, ranges: [] });
+                        }
+                        targets.get(pos).ranges.push({ start: from - pos, end: to - pos });
+                        return false;
+                    });
+                }
+                if (!targets.size) {
+                    return null;
+                }
+                let tr = null;
+                const entries = Array.from(targets.values()).sort((a, b) => b.pos - a.pos);
+                for (const target of entries) {
+                    const $pos = newState.doc.resolve(target.pos);
+                    let inCodeBlock = false;
+                    for (let depth = $pos.depth; depth >= 0; depth--) {
+                        if ($pos.node(depth).type.spec.code) {
+                            inCodeBlock = true;
+                            break;
+                        }
+                    }
+                    if (inCodeBlock || target.node.marks.some((mark) => mark.type.spec.code)) {
+                        continue;
+                    }
+                    const matches = tokenMatchesInText(target.node.text, tokenDefs)
+                        .filter((match) => target.ranges.some((range) => match.start < range.end && match.end > range.start));
+                    if (!matches.length) {
+                        continue;
+                    }
+                    if (!tr) {
+                        tr = newState.tr;
+                    }
+                    for (const match of matches) {
+                        const node = type.create({ value: match.raw, tokenName: match.name });
+                        tr.replaceWith(target.pos + match.start, target.pos + match.end, node);
+                    }
+                }
+                if (tr && tr.docChanged) {
+                    tr.setMeta(tokenScanKey, true);
+                    return tr;
+                }
+                return null;
+            }
+        }));
+        builder.editor.use(tokenAutoForm);
     }
 
     if (options.readOnly) {
@@ -351,13 +615,9 @@ export async function createVisualEditor(root, options = {}) {
          */
         setText: (md) => {
             const text = typeof md === 'string' ? md : '';
-            const maskedNow = maskMath(text, dialect.math);
-            dialect.originals.length = 0;
-            dialect.originals.push(...maskedNow.originals);
-            const tokenMaskedNow = maskTokens(maskedNow.text, dialect.tokens);
-            dialect.tokenOriginals.length = 0;
-            dialect.tokenOriginals.push(...tokenMaskedNow.originals);
-            builder.editor.action(replaceAll(tokenMaskedNow.text, true));
+            const maskedNow = maskMarkdown(text);
+            setDialectOriginals(maskedNow.mathOriginals, maskedNow.tokenOriginals);
+            builder.editor.action(replaceAll(maskedNow.text, true));
             state.baseline = text;
         },
 
