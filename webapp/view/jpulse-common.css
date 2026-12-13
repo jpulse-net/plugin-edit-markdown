@@ -4,7 +4,7 @@
  * @description     Toolbar, editor body, token chips, and the mapping of Crepe CSS
  *                  variables to --jp-theme-* so the editor follows light and dark themes
  * @file            plugins/edit-markdown/webapp/view/jpulse-common.css
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -719,7 +719,7 @@ a.plg-emd-token-popup-label:hover {
    hints line up vertically like a table column instead of ragged-right */
 .plg-emd-slashmenu-hint {
     flex: 0 0 auto;
-    width: 3.2em;
+    white-space: nowrap;
     text-align: left;
     font-family: monospace;
     font-size: 0.78rem;

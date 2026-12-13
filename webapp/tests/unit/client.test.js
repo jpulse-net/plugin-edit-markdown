@@ -4,7 +4,7 @@
  * @description     load behavior, adapter, source toggle, custom tokens, read-only,
  *                  and static file checks per W-280
  * @file            plugins/edit-markdown/webapp/tests/unit/client.test.js
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -60,9 +60,6 @@ dom.window.eval(fs.readFileSync(path.join(pluginRoot, 'webapp/static/assets/edit
 
 // Plugin jpulse-common.js: expand i18n tags the way the server would
 let pluginJs = fs.readFileSync(path.join(pluginRoot, 'webapp/view/jpulse-common.js'), 'utf8');
-pluginJs = pluginJs.replace(/\{\{i18n\.modifierKeys\.ctrl\}\}/g, 'Ctrl');
-pluginJs = pluginJs.replace(/\{\{i18n\.modifierKeys\.alt\}\}/g, 'Alt');
-pluginJs = pluginJs.replace(/\{\{i18n\.modifierKeys\.shift\}\}/g, 'Shift');
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.link\}\}/g, 'Link (%SHORTCUT%)');
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.bold\}\}/g, 'Bold (%SHORTCUT%)');
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.italic\}\}/g, 'Italic (%SHORTCUT%)');
@@ -1670,6 +1667,162 @@ describe('W-284 slash menu custom tokens', () => {
         document.body.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         expect(document.querySelector('.plg-emd-token-popup')).toBeNull();
         expect(adapter.getText()).toContain('[[#typed]]');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
+describe('W-286 multi-entry token insertion', () => {
+    const WIKI_BARE = {
+        name: 'wiki',
+        pattern: '\\[\\[[^\\]\\|\\n]+\\]\\]',
+        label: 'Wiki link',
+        menuHint: '[[',
+        insertText: '[[#target]]',
+        insertSelection: { start: 2, end: 9 }
+    };
+    const WIKI_LABELED = {
+        name: 'wikiLabel',
+        pattern: '\\[\\[[^\\]\\|\\n]+(\\]\\[|\\|)[^\\]\\n]+\\]\\]',
+        label: 'Wiki link with label',
+        menuHint: '[[\u00b7][\u00b7]]',
+        insertText: '[[#target][Label]]',
+        insertSelection: { start: 2, end: 9 }
+    };
+    const menuEl = () => document.querySelector('.plg-emd-slashmenu');
+    const keyDown = (view, key) => {
+        view.dom.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+    const tokenAttrs = (view) => {
+        const out = [];
+        view.state.doc.descendants((node) => {
+            if (node.type.name === 'jp_token') {
+                out.push({ tokenName: node.attrs.tokenName, value: node.attrs.value });
+            }
+            return true;
+        });
+        return out;
+    };
+    const openTokenEditor = async (host) => {
+        host.querySelector('.plg-emd-token').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        const popup = document.querySelector('.plg-emd-token-popup');
+        Array.from(popup.querySelectorAll('button')).find((b) => b.title === 'Edit')
+            .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        return document.querySelector('.plg-emd-token-popup input');
+    };
+
+    test('both family entries appear in the menu with their own labels', async () => {
+        const { adapter, host } = await createAdapter({ value: '', tokens: [WIKI_BARE, WIKI_LABELED] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/wiki');
+        const labels = Array.from(menuEl().querySelectorAll('.plg-emd-slashmenu-label')).map((el) => el.textContent);
+        expect(labels).toContain('Wiki link');
+        expect(labels).toContain('Wiki link with label');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('labeled entry insertion forms a chip and pins the editor with preselection', async () => {
+        const { adapter, host } = await createAdapter({ value: '', tokens: [WIKI_BARE, WIKI_LABELED] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/label');
+        keyDown(visual.view, 'Enter');
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(1);
+        expect(tokenAttrs(visual.view)[0]).toEqual({ tokenName: 'wikiLabel', value: '[[#target][Label]]' });
+        const input = document.querySelector('.plg-emd-token-popup input');
+        expect(input).toBeTruthy();
+        expect(input.value).toBe('[[#target][Label]]');
+        expect(input.selectionStart).toBe(2);
+        expect(input.selectionEnd).toBe(9);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('pin-by-value: pinning works when the scan claims the text as a different token', async () => {
+        // pipe-form insertText matches the broad bare pattern too (pipe is a normal
+        // character there), so the scan claims the chip as 'wiki' although the menu
+        // entry is 'wikiLabel'; matching by value still finds the chip and pins
+        const broad = { name: 'wiki', pattern: '\\[\\[[^\\]\\n]+\\]\\]', label: 'Wiki link', insertText: '[[#target]]', insertSelection: { start: 2, end: 9 } };
+        const pipeLabeled = {
+            name: 'wikiLabel',
+            pattern: '\\[\\[[^\\]\\n]+\\|[^\\]\\n]+\\]\\]',
+            label: 'Wiki link with label',
+            insertText: '[[#target|Label]]',
+            insertSelection: { start: 2, end: 9 }
+        };
+        const { adapter, host } = await createAdapter({ value: '', tokens: [broad, pipeLabeled] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/label');
+        keyDown(visual.view, 'Enter');
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(1);
+        expect(tokenAttrs(visual.view)[0].tokenName).toBe('wiki');
+        const input = document.querySelector('.plg-emd-token-popup input');
+        expect(input).toBeTruthy();
+        expect(input.value).toBe('[[#target|Label]]');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('cross-form editing morphs the chip into the matching token', async () => {
+        const { adapter, host } = await createAdapter({ value: 'a [[#a]] chip\n', tokens: [WIKI_BARE, WIKI_LABELED] });
+        const visual = adapter._visual();
+        expect(tokenAttrs(visual.view)).toEqual([{ tokenName: 'wiki', value: '[[#a]]' }]);
+        const input = await openTokenEditor(host);
+        input.value = '[[#a][b]]';
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        expect(document.querySelector('.plg-emd-token-popup')).toBeNull();
+        // still a chip - now of the labeled form - not unwrapped plain text
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(1);
+        expect(tokenAttrs(visual.view)).toEqual([{ tokenName: 'wikiLabel', value: '[[#a][b]]' }]);
+        expect(adapter.getText()).toContain('[[#a][b]]');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('editing into text matching no pattern still unwraps to plain text', async () => {
+        const { adapter, host } = await createAdapter({ value: 'a [[#a]] chip\n', tokens: [WIKI_BARE, WIKI_LABELED] });
+        const visual = adapter._visual();
+        const input = await openTokenEditor(host);
+        input.value = 'plain text';
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(0);
+        expect(adapter.getText()).toContain('plain text');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('setup warning when insertText matches no token pattern', async () => {
+        const warnings = [];
+        const origWarn = console.warn;
+        console.warn = (msg) => warnings.push(msg);
+        const bad = { name: 'wiki', pattern: WIKI_BARE.pattern, label: 'Wiki link', insertText: '<<not-a-token>>', insertSelection: { start: 0, end: 1 } };
+        const { adapter, host } = await createAdapter({ value: '', tokens: [bad] });
+        console.warn = origWarn;
+        expect(warnings.some((w) => w.indexOf('matches no token pattern') !== -1)).toBe(true);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('setup warning when insertText matches multiple token patterns', async () => {
+        const warnings = [];
+        const origWarn = console.warn;
+        console.warn = (msg) => warnings.push(msg);
+        const broad = { name: 'wiki', pattern: '\\[\\[[^\\]\\n]+\\]\\]', label: 'Wiki link', insertText: '[[#target]]', insertSelection: { start: 2, end: 9 } };
+        const overlapping = { name: 'wikiLabel', pattern: '\\[\\[[^\\]\\n]+\\]\\]', label: 'Wiki link with label', insertText: '[[#x]]', insertSelection: { start: 2, end: 4 } };
+        const { adapter, host } = await createAdapter({ value: '', tokens: [broad, overlapping] });
+        console.warn = origWarn;
+        expect(warnings.some((w) => w.indexOf('token patterns') !== -1 && w.indexOf('ambiguous') !== -1)).toBe(true);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('no setup warning for a well-formed disjoint family', async () => {
+        const warnings = [];
+        const origWarn = console.warn;
+        console.warn = (msg) => warnings.push(msg);
+        const { adapter, host } = await createAdapter({ value: '', tokens: [WIKI_BARE, WIKI_LABELED] });
+        console.warn = origWarn;
+        expect(warnings.length).toBe(0);
         adapter.destroy();
         host.remove();
     }, 20000);

@@ -5,7 +5,7 @@
  *                  (getText, setText, isDirty, getMode, setMode, focus, destroy) is the
  *                  single code path for visual and Markdown mode
  * @file            plugins/edit-markdown/webapp/view/jpulse-common.js
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -30,42 +30,18 @@
     const TOOLBAR_DEFAULT = ['heading', 'bold', 'italic', 'strike', 'code', 'math', 'link', 'bulletList', 'orderedList', 'taskList', 'outdent', 'indent', 'quote', 'codeBlock', 'mathBlock', 'table'];
 
     // OS-aware shortcut labels: '%SHORTCUT%' in a translated tooltip is replaced
-    // client-side (the concatenated js is cached server-side, so the OS is only
-    // knowable in the browser) with the button's shortcut — glyphs on macOS
-    // (⌘K), localized modifier names elsewhere (Ctrl+K / Strg+K)
-    const MODIFIERS = {
-        ctrl: '{{i18n.modifierKeys.ctrl}}',
-        alt: '{{i18n.modifierKeys.alt}}',
-        shift: '{{i18n.modifierKeys.shift}}'
-    };
-
-    function isMacPlatform() {
-        const platform = navigator.userAgentData ? navigator.userAgentData.platform : navigator.platform;
-        return /Mac|iPhone|iPod|iPad/i.test(platform || '');
-    }
-
+    // with the button's shortcut, rendered by the framework for the client's
+    // platform and UI language (⌘K on macOS, Ctrl+K / Strg+K elsewhere).
+    // jPulse.device.kbdLabel needs jPulse >= 2.0.28; older frameworks
+    // fall back to the raw shortcut string.
     function shortcutLabel(shortcut) {
         if (!shortcut) {
             return '';
         }
-        const parts = shortcut.toLowerCase().split('+');
-        const key = (parts.pop() || '').toUpperCase();
-        const has = (mod) => parts.indexOf(mod) !== -1;
-        if (isMacPlatform()) {
-            return (has('ctrl') ? '⌘' : '') + (has('alt') ? '⌥' : '') + (has('shift') ? '⇧' : '') + key;
+        if (window.jPulse && jPulse.device && typeof jPulse.device.kbdLabel === 'function') {
+            return jPulse.device.kbdLabel(shortcut);
         }
-        const mods = [];
-        if (has('ctrl')) {
-            mods.push(MODIFIERS.ctrl);
-        }
-        if (has('alt')) {
-            mods.push(MODIFIERS.alt);
-        }
-        if (has('shift')) {
-            mods.push(MODIFIERS.shift);
-        }
-        mods.push(key);
-        return mods.join('+');
+        return shortcut;
     }
 
     function tooltipText(def) {

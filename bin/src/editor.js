@@ -4,7 +4,7 @@
  * @description     createVisualEditor: Crepe with trimmed features, jPulse markdown
  *                  dialect plugins, node views, and the getText/setText/isDirty adapter
  * @file            plugins/edit-markdown/bin/src/editor.js
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -192,6 +192,30 @@ export async function createVisualEditor(root, options = {}) {
     };
 
     const tokenDefs = compileTokenDefs(tokens);
+
+    // Dev-time validation of slash-menu insertion templates: an insertText that
+    // matches no token pattern never forms a chip (the pinned popup silently
+    // never opens), and one matching several patterns has ambiguous identity.
+    // Both are authoring mistakes that otherwise surface only in the browser
+    for (const token of tokens) {
+        if (!token || !token.label || typeof token.insertText !== 'string' || !token.insertText) {
+            continue;
+        }
+        let matchCount = 0;
+        for (const def of tokenDefs) {
+            if (new RegExp('^(?:' + def.source + ')$').test(token.insertText)) {
+                matchCount++;
+            }
+        }
+        if (matchCount === 0 && typeof console !== 'undefined' && typeof console.warn === 'function') {
+            console.warn('edit-markdown: token "' + token.name + '" insertText ' + JSON.stringify(token.insertText)
+                + ' matches no token pattern; the slash-menu insertion will not form a chip');
+        } else if (matchCount > 1 && typeof console !== 'undefined' && typeof console.warn === 'function') {
+            console.warn('edit-markdown: token "' + token.name + '" insertText ' + JSON.stringify(token.insertText)
+                + ' matches ' + matchCount + ' token patterns; the chip identity is ambiguous (first match wins)');
+        }
+    }
+
     const maskMarkdown = (text) => {
         const mathMasked = maskMath(text, useMath);
         const tokenMasked = maskTokens(mathMasked.text, tokens);
@@ -1146,7 +1170,10 @@ export async function createVisualEditor(root, options = {}) {
      * then open the resulting chip's popup editor in pinned creation mode with
      * the insertSelection range preselected. The auto-form scan runs inside the
      * insertion dispatch, so the jp_token node and its node view already exist
-     * when the lookup happens
+     * when the lookup happens. The lookup matches by value, not by token name:
+     * the scan claims the text with whichever pattern matches first, which is
+     * not necessarily the menu entry's own token when insertion templates of
+     * one family overlap
      */
     const insertTokenAndPin = (tokenDef) => {
         const view = handle.view;
@@ -1162,7 +1189,7 @@ export async function createVisualEditor(root, options = {}) {
             if (found) {
                 return false;
             }
-            if (node.type.name === 'jp_token' && node.attrs.tokenName === tokenDef.name && node.attrs.value === text) {
+            if (node.type.name === 'jp_token' && node.attrs.value === text) {
                 found = { pos };
                 return false;
             }
@@ -1388,15 +1415,25 @@ function jpTokenViewWithTokens(tokens, popupStrings) {
                 closePopup();
                 return;
             }
-            const d = def();
-            let stillToken = false;
-            if (d && d.pattern) {
-                const source = d.pattern instanceof RegExp ? d.pattern.source : String(d.pattern);
-                stillToken = new RegExp('^(?:' + source + ')$').test(raw);
+            // Validate against all token patterns, not only the chip's own: editing
+            // can morph one form of a token family into another (e.g. adding a label
+            // turns the bare form into the labeled form), and the re-formed chip
+            // takes the name of the token whose pattern actually matches. Text
+            // matching no pattern unwraps to plain text
+            let matchName = null;
+            for (const t of tokens || []) {
+                if (!t || !t.name || !t.pattern) {
+                    continue;
+                }
+                const source = t.pattern instanceof RegExp ? t.pattern.source : String(t.pattern);
+                if (new RegExp('^(?:' + source + ')$').test(raw)) {
+                    matchName = t.name;
+                    break;
+                }
             }
-            if (stillToken) {
+            if (matchName !== null) {
                 const type = view.state.schema.nodes.jp_token;
-                view.dispatch(view.state.tr.replaceWith(pos, pos + node.nodeSize, type.create({ value: raw, tokenName: d.name })));
+                view.dispatch(view.state.tr.replaceWith(pos, pos + node.nodeSize, type.create({ value: raw, tokenName: matchName })));
             } else {
                 view.dispatch(view.state.tr.insertText(raw, pos, pos + node.nodeSize));
             }
@@ -1445,6 +1482,7 @@ function jpTokenViewWithTokens(tokens, popupStrings) {
                 }
             });
             input.addEventListener('mousedown', (e) => e.stopPropagation());
+            positionPopup();
             input.focus();
             if (opts && typeof opts.selectStart === 'number') {
                 const end = typeof opts.selectEnd === 'number' ? opts.selectEnd : opts.selectStart;
@@ -1486,6 +1524,13 @@ function jpTokenViewWithTokens(tokens, popupStrings) {
             popup.addEventListener('mouseenter', cancelClose);
             popup.addEventListener('mouseleave', scheduleClose);
             document.body.appendChild(popup);
+            positionPopup();
+            document.addEventListener('mousedown', onDocDown, true);
+        };
+        const positionPopup = () => {
+            if (!popup) {
+                return;
+            }
             const rect = dom.getBoundingClientRect();
             popup.style.position = 'absolute';
             // Clamp horizontally into the viewport: a chip near the right edge
@@ -1498,9 +1543,16 @@ function jpTokenViewWithTokens(tokens, popupStrings) {
                 left = Math.max(Math.round(window.scrollX + margin), maxLeft);
             }
             popup.style.left = left + 'px';
-            // Above the chip, same side the crepe link popup uses
-            popup.style.top = Math.round(rect.top + window.scrollY - popup.offsetHeight - 6) + 'px';
-            document.addEventListener('mousedown', onDocDown, true);
+            if (pinned) {
+                // Pinned creation mode: overlay the chip itself. The input is the
+                // whole UI in this mode - no copy/follow/remove controls - and the
+                // insertion point is where the user is looking, same as the math
+                // textarea appearing in place at the slash position
+                popup.style.top = Math.round(rect.top + window.scrollY - 4) + 'px';
+            } else {
+                // Above the chip, same side the crepe link popup uses
+                popup.style.top = Math.round(rect.top + window.scrollY - popup.offsetHeight - 6) + 'px';
+            }
         };
 
         render();

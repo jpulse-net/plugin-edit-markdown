@@ -3,7 +3,7 @@
  * @tagline         Delegate Jest to the parent jPulse framework checkout
  * @description     Unit tests need that repo's Babel transform, globalSetup, and .jpulse/app.json
  * @file            plugins/edit-markdown/jest.config.cjs
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

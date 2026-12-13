@@ -5,7 +5,7 @@
  * @description     Plugin info page with a live demo editor: math, a sample custom
  *                  wiki-link token, and the source toggle
  * @file            plugins/edit-markdown/webapp/view/jpulse-plugins/edit-markdown.shtml
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -138,29 +138,54 @@
             ""
         ].join("\n");
 
+        // Multi-entry insertion recipe: two flat sibling entries with disjoint
+        // patterns, sharing render/onFollow by reference. The bare form excludes
+        // ] and | from its inner class, so labeled forms (][ and pipe) fall into
+        // the labeled entry; /wiki and /wiki label both appear in the slash menu
+        const wikiRender = (raw) => {
+            const inner = raw.slice(2, -2);
+            let target, label;
+            const split = inner.indexOf("][");
+            if (split !== -1) {
+                target = inner.slice(0, split);
+                label = inner.slice(split + 2);
+            } else {
+                const pipe = inner.indexOf("|");
+                target = pipe === -1 ? inner : inner.slice(0, pipe);
+                label = pipe === -1 ? null : inner.slice(pipe + 1);
+            }
+            return {
+                text: label || target,
+                // Standard jPulse resolution: URLs, anchors, and site URIs link;
+                // anything else is unresolvable here. A wiki site would resolve
+                // topic names to its own pages in addition
+                href: jPulse.markdown.wikiTarget(target),
+                title: raw
+            };
+        };
         const wikiToken = {
             name: "wiki",
-            pattern: "\\[\\[[^\\]\\n]+(?:\\]\\[[^\\]\\n]+)?\\]\\]",
+            pattern: "\\[\\[[^\\]\\|\\n]+\\]\\]",
             // Slash-menu metadata: /wiki inserts the placeholder and opens the
             // token editor with #target preselected
             label: "Wiki link",
             keywords: ["wiki", "link", "alias"],
-            menuHint: "[[",
+            menuHint: "[[·]]",
             insertText: "[[#target]]",
             insertSelection: { start: 2, end: 9 },
-            render: (raw) => {
-                const inner = raw.slice(2, -2);
-                const parts = inner.split("][");
-                return {
-                    text: parts[1] || parts[0],
-                    // Standard jPulse resolution: URLs, anchors, and site URIs link;
-                    // anything else is unresolvable here. A wiki site would resolve
-                    // topic names to its own pages in addition
-                    href: jPulse.markdown.wikiTarget(parts[0]),
-                    title: raw
-                };
-            }
+            render: wikiRender
         };
+        const wikiLabelToken = {
+            name: "wikiLabel",
+            pattern: "\\[\\[[^\\]\\|\\n]+(\\]\\[|\\|)[^\\]\\n]+\\]\\]",
+            label: "Wiki link & label",
+            keywords: ["wiki", "link", "label", "alias"],
+            menuHint: "[[·][·]]",
+            insertText: "[[#target][Label]]",
+            insertSelection: { start: 2, end: 9 },
+            render: wikiRender
+        };
+        const wikiTokens = [wikiToken, wikiLabelToken];
 
         const ok = await jPulse.UI.editMarkdown.load();
         if (!ok) {
@@ -172,7 +197,7 @@
             + " (site default: " + ((settings && settings.defaultMode) || "visual") + ")";
 
         const renderedEl = document.getElementById('localDemoRendered');
-        const renderer = jPulse.markdown.createRenderer({ math: true, breaks: true, tokens: [wikiToken] });
+        const renderer = jPulse.markdown.createRenderer({ math: true, breaks: true, tokens: wikiTokens });
         let debounceTimer = null;
         const renderOut = (adapter) => {
             clearTimeout(debounceTimer);
@@ -193,7 +218,7 @@
             mode: "auto",
             breaks: true,
             math: true,
-            tokens: [wikiToken],
+            tokens: wikiTokens,
             onChange: renderOut
         });
         renderOut(adapter);

@@ -4,7 +4,7 @@
  * @description     math_inline, math_block, and jp_token atom nodes. Each keeps its
  *                  original source text and saves it back byte for byte
  * @file            plugins/edit-markdown/bin/src/nodes.js
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

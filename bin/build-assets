@@ -6,7 +6,7 @@
 #                  build-assets.js, and removes the folder. Run only to upgrade the
 #                  library or change bin/src. Nothing is added to any package.json
 # @file            plugins/edit-markdown/bin/build-assets
-# @version         1.0.3
+# @version         1.0.4
 # @release         2026-12-13
 # @repository      https://github.com/jpulse-net/plugin-edit-markdown
 # @author          jPulse Team, https://jpulse.net

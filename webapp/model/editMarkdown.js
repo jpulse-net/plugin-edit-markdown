@@ -4,7 +4,7 @@
  * @description     User settings card for the editor mode, runtime card visibility,
  *                  and the pure resolveMode function shared by controller and tests
  * @file            plugins/edit-markdown/webapp/model/editMarkdown.js
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

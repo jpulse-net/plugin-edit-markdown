@@ -7,7 +7,7 @@
  *                  key uses preventDefault and stopPropagation: nothing leaks to the
  *                  outer editor or host dialog
  * @file            plugins/edit-markdown/bin/src/slash-menu.js
- * @version         1.0.3
+ * @version         1.0.4
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
