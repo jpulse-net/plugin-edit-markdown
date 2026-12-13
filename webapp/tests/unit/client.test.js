@@ -4,8 +4,8 @@
  * @description     load behavior, adapter, source toggle, custom tokens, read-only,
  *                  and static file checks per W-280
  * @file            plugins/edit-markdown/webapp/tests/unit/client.test.js
- * @version         1.0.1
- * @release         2026-12-12
+ * @version         1.0.2
+ * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -68,6 +68,17 @@ pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.bold\}\}/g
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.italic\}\}/g, 'Italic (%SHORTCUT%)');
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.heading3\}\}/g, 'Heading 3 (%SHORTCUT%)');
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.normalText\}\}/g, 'Normal text (%SHORTCUT%)');
+// Slash menu labels and hint strings expand to their English translation so
+// tests can assert the real user-facing text
+const MENU_EN = {
+    groupBlocks: 'Blocks', groupText: 'Text', groupLists: 'Lists',
+    mathBlock: 'Math block', codeBlock: 'Code block', table: 'Table', quote: 'Quote', divider: 'Divider',
+    heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', heading4: 'Heading 4', heading5: 'Heading 5',
+    bulletList: 'Bullet list', orderedList: 'Numbered list', taskList: 'Task list'
+};
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.menu\.(\w+)\}\}/g, (match, key) => MENU_EN[key] || match);
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.hint\.blockMath\}\}/g, 'type $ again for block math');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.hint\.inlineMath\}\}/g, 'close with $ for inline math');
 pluginJs = pluginJs.replace(/\{\{i18n\.[^}]*\}\}/g, 'tooltip');
 dom.window.eval(pluginJs);
 
@@ -256,6 +267,24 @@ describe('adapter', () => {
         const event = new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
         chip.dispatchEvent(event);
         expect(followed).toBe('[[target]]');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('token popup Escape closes the popup without bubbling to the host page', async () => {
+        let bubbled = 0;
+        const onDocumentKeydown = () => { bubbled++; };
+        document.addEventListener('keydown', onDocumentKeydown);
+        const { adapter, host } = await createAdapter({ value: 'a [[target]] chip\n' });
+        host.querySelector('.plg-emd-token').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        const popup = document.querySelector('.plg-emd-token-popup');
+        expect(popup).toBeTruthy();
+        Array.from(popup.querySelectorAll('button')).find((b) => b.title === 'Edit')
+            .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        popup.querySelector('input').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        document.removeEventListener('keydown', onDocumentKeydown);
+        expect(document.querySelector('.plg-emd-token-popup')).toBeNull();
+        expect(bubbled).toBe(0);
         adapter.destroy();
         host.remove();
     }, 20000);
@@ -471,6 +500,22 @@ describe('adapter', () => {
         host.remove();
     }, 20000);
 
+    test('table picker Escape closes only the picker, not the editor', async () => {
+        let canceled = false;
+        const { adapter, host } = await createAdapter({
+            value: 'text\n',
+            onCancel: () => { canceled = true; }
+        });
+        host.querySelector('.plg-emd-table-btn').click();
+        const panel = host.querySelector('.plg-emd-gridpanel');
+        expect(panel.style.display).not.toBe('none');
+        panel.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(panel.style.display).toBe('none');
+        expect(canceled).toBe(false);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
     test('math button uses the selected text as initial tex', async () => {
         const { adapter, host } = await createAdapter({ value: 'xy texthere\n' });
         const visual = adapter._visual();
@@ -500,6 +545,41 @@ describe('adapter', () => {
         expect(text).toContain('$x^2$');
         expect(text).not.toContain('&#');
         expect(text).not.toContain('$$$$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('inline math Escape closes only the math input, not the editor', async () => {
+        let canceled = false;
+        const { adapter, host } = await createAdapter({
+            value: '',
+            onCancel: () => { canceled = true; }
+        });
+        const visual = adapter._visual();
+        visual.runCommand('math');
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const input = host.querySelector('.plg-emd-math-input');
+        expect(input).toBeTruthy();
+        input.value = 'x^2';
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(host.querySelector('.plg-emd-math-input')).toBeNull();
+        expect(adapter.getText()).toContain('$x^2$');
+        expect(canceled).toBe(false);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('inline math Escape without edits keeps the editor clean', async () => {
+        const { adapter, host } = await createAdapter({ value: 'a $x^2$ z\n' });
+        expect(adapter.isDirty()).toBe(false);
+        const mathEl = host.querySelector('.plg-emd-math-inline');
+        expect(mathEl).toBeTruthy();
+        mathEl.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        const input = host.querySelector('.plg-emd-math-input');
+        expect(input).toBeTruthy();
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(host.querySelector('.plg-emd-math-input')).toBeNull();
+        expect(adapter.isDirty()).toBe(false);
         adapter.destroy();
         host.remove();
     }, 20000);
@@ -799,6 +879,22 @@ describe('adapter', () => {
         host.remove();
     }, 20000);
 
+    test('link dialog Escape closes the dialog without bubbling to the host page', async () => {
+        let bubbled = 0;
+        const onDocumentKeydown = () => { bubbled++; };
+        document.addEventListener('keydown', onDocumentKeydown);
+        const { adapter, host } = await createAdapter({ value: 'text\n' });
+        host.querySelector('.plg-emd-btn[data-cmd="link"]').click();
+        const dialog = document.querySelector('.plg-emd-linkdialog');
+        expect(dialog).toBeTruthy();
+        dialog.querySelector('input').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        document.removeEventListener('keydown', onDocumentKeydown);
+        expect(document.querySelector('.plg-emd-linkdialog')).toBeNull();
+        expect(bubbled).toBe(0);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
     test('mode segment carries long and compact labels for responsive shrinking', async () => {
         const { adapter, host } = await createAdapter({ value: 'text\n' });
         const longs = host.querySelectorAll('.plg-emd-seg-long');
@@ -1074,6 +1170,282 @@ describe('static file checks', () => {
             && c !== '.link-edit' && c !== '.link-preview' && c !== '.link-display' && c !== '.link-icon' && c !== '.button');
         expect(bad).toEqual([]);
     });
+});
+
+describe('slash menu', () => {
+    const menuEl = () => document.querySelector('.plg-emd-slashmenu');
+    const menuVisible = () => {
+        const el = menuEl();
+        return !!(el && el.style.display !== 'none');
+    };
+    const keyDown = (view, key) => {
+        view.dom.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+
+    test('typing / on an empty line opens the menu; / mid-text does not', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '/');
+        expect(menuVisible()).toBe(true);
+        expect(menuEl().querySelectorAll('.plg-emd-slashmenu-item').length).toBeGreaterThan(5);
+        adapter.destroy();
+        host.remove();
+
+        const second = await createAdapter({ value: '' });
+        typeText(second.adapter._visual().view, 'a/b');
+        expect(menuVisible()).toBe(false);
+        second.adapter.destroy();
+        second.host.remove();
+    }, 20000);
+
+    test('typing /ma filters to the math block and Enter applies it without a stray paragraph', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '/ma');
+        expect(menuVisible()).toBe(true);
+        const labels = Array.from(menuEl().querySelectorAll('.plg-emd-slashmenu-label')).map((el) => el.textContent);
+        expect(labels).toContain('Math block');
+        keyDown(visual.view, 'Enter');
+        expect(menuVisible()).toBe(false);
+        expect(visual.view.state.doc.firstChild.type.name).toBe('math_block');
+        // exactly one trailing paragraph as the way out, no empty query block stranded above
+        let paragraphs = 0;
+        visual.view.state.doc.descendants((node) => {
+            if (node.type.name === 'paragraph') {
+                paragraphs++;
+            }
+            return true;
+        });
+        expect(paragraphs).toBe(1);
+        expect(visual.view.state.doc.textContent).not.toContain('/ma');
+        expect(visual.view.state.doc.textContent).not.toContain('ma');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('Escape closes only the menu and leaves the query as ordinary text', async () => {
+        let canceled = false;
+        let bubbled = 0;
+        const onDocumentKeydown = () => { bubbled++; };
+        document.addEventListener('keydown', onDocumentKeydown);
+        const { adapter, host } = await createAdapter({
+            value: '',
+            onCancel: () => { canceled = true; }
+        });
+        const visual = adapter._visual();
+        typeText(visual.view, '/ma');
+        expect(menuVisible()).toBe(true);
+        keyDown(visual.view, 'Escape');
+        expect(menuVisible()).toBe(false);
+        expect(visual.view.state.doc.textContent).toBe('/ma');
+        expect(canceled).toBe(false);
+        expect(bubbled).toBe(0);
+        document.removeEventListener('keydown', onDocumentKeydown);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('Enter and arrows handled by the menu never reach host-page key handlers', async () => {
+        let bubbled = 0;
+        const onDocumentKeydown = () => { bubbled++; };
+        document.addEventListener('keydown', onDocumentKeydown);
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '/');
+        keyDown(visual.view, 'ArrowDown');
+        keyDown(visual.view, 'ArrowUp');
+        keyDown(visual.view, 'Enter');
+        document.removeEventListener('keydown', onDocumentKeydown);
+        expect(bubbled).toBe(0);
+        // Enter applied the first item: the query text is gone either way
+        expect(visual.view.state.doc.textContent).not.toContain('/');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('table flow: Enter opens the grid, arrows resize, Enter inserts the table', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '/ta');
+        expect(menuVisible()).toBe(true);
+        const first = menuEl().querySelector('.plg-emd-slashmenu-item .plg-emd-slashmenu-label');
+        expect(first.textContent).toBe('Table');
+        keyDown(visual.view, 'Enter');
+        // grid panel replaces the menu contents
+        expect(menuVisible()).toBe(true);
+        expect(menuEl().querySelector('.plg-emd-slashgrid')).toBeTruthy();
+        expect(menuEl().querySelector('.plg-emd-slashgrid-size').textContent).toBe('3 × 3');
+        keyDown(visual.view, 'ArrowRight');
+        keyDown(visual.view, 'ArrowDown');
+        expect(menuEl().querySelector('.plg-emd-slashgrid-size').textContent).toBe('4 × 4');
+        keyDown(visual.view, 'Enter');
+        expect(menuVisible()).toBe(false);
+        const text = adapter.getText();
+        expect(text).toContain('| A | B | C | D |');
+        // header + separator + 3 data rows for a 4 x 4 grid choice
+        expect((text.match(/\| A /g) || []).length).toBe(1);
+        expect(visual.view.state.doc.firstChild.type.spec.tableRole === 'table' || visual.view.state.doc.firstChild.type.name === 'table').toBe(true);
+        // no stray empty query block above the table
+        expect(visual.view.state.doc.textContent).not.toContain('/ta');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('grid Escape returns to the command list, second Escape closes the menu', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '/ta');
+        keyDown(visual.view, 'Enter');
+        expect(menuEl().querySelector('.plg-emd-slashgrid')).toBeTruthy();
+        keyDown(visual.view, 'Escape');
+        expect(menuVisible()).toBe(true);
+        expect(menuEl().querySelector('.plg-emd-slashgrid')).toBeNull();
+        expect(menuEl().querySelectorAll('.plg-emd-slashmenu-item').length).toBeGreaterThan(0);
+        expect(visual.view.state.doc.textContent).toBe('/ta');
+        keyDown(visual.view, 'Escape');
+        expect(menuVisible()).toBe(false);
+        expect(visual.view.state.doc.textContent).toBe('/ta');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('mouse click applies an item', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '/qu');
+        expect(menuVisible()).toBe(true);
+        const item = Array.from(menuEl().querySelectorAll('.plg-emd-slashmenu-item'))
+            .find((el) => el.textContent.indexOf('Quote') !== -1);
+        expect(item).toBeTruthy();
+        item.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        expect(menuVisible()).toBe(false);
+        expect(visual.view.state.doc.firstChild.type.name).toBe('blockquote');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('grid cell click inserts the hovered table size', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '/ta');
+        keyDown(visual.view, 'Enter');
+        const cell = menuEl().querySelector('.plg-emd-slashgrid-cell[data-r="2"][data-c="5"]');
+        expect(cell).toBeTruthy();
+        cell.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        expect(menuVisible()).toBe(false);
+        const text = adapter.getText();
+        expect(text).toContain('| A | B | C | D | E |');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('no menu in read-only mode, no math item when math is disabled', async () => {
+        const readOnly = await createAdapter({ value: '', readOnly: true });
+        const roView = readOnly.adapter._visual().view;
+        roView.dispatch(roView.state.tr.insertText('/', 1));
+        expect(menuVisible()).toBe(false);
+        readOnly.adapter.destroy();
+        readOnly.host.remove();
+
+        const noMath = await createAdapter({ value: '', math: false });
+        typeText(noMath.adapter._visual().view, '/');
+        expect(menuVisible()).toBe(true);
+        const labels = Array.from(menuEl().querySelectorAll('.plg-emd-slashmenu-label')).map((el) => el.textContent);
+        expect(labels).not.toContain('Math block');
+        expect(labels).toContain('Code block');
+        noMath.adapter.destroy();
+        noMath.host.remove();
+    }, 20000);
+});
+
+describe('math typing hints', () => {
+    const hintEl = (host) => host.querySelector('.plg-emd-mathhint');
+
+    test('first $ shows the block hint without affecting markdown or dirty state', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '$');
+        const hint = hintEl(host);
+        expect(hint).toBeTruthy();
+        expect(hint.textContent).toContain('block math');
+        expect(adapter.getText()).not.toContain('block math');
+        expect(adapter.getText()).toContain('$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('second $ converts to a math block and the hint disappears', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '$');
+        expect(hintEl(host)).toBeTruthy();
+        typeText(visual.view, '$');
+        expect(hintEl(host)).toBeNull();
+        expect(visual.view.state.doc.firstChild.type.name).toBe('math_block');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('unclosed $expr shows the inline hint for the first two characters, then hides', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '$x');
+        const hint = hintEl(host);
+        expect(hint).toBeTruthy();
+        expect(hint.textContent).toContain('inline math');
+        typeText(visual.view, '^');
+        expect(hintEl(host)).toBeTruthy();
+        // noise reduction: from the third character on the hint gets out of the way
+        typeText(visual.view, '2');
+        expect(hintEl(host)).toBeNull();
+        typeText(visual.view, '$');
+        expect(countInlineNodes(visual.view, 'math_inline')).toBe(1);
+        expect(adapter.getText()).toContain('$x^2$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('closing $ converts immediately even though the inline hint has already hidden', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '$xyz');
+        expect(hintEl(host)).toBeNull();
+        typeText(visual.view, '$');
+        expect(countInlineNodes(visual.view, 'math_inline')).toBe(1);
+        expect(adapter.getText()).toContain('$xyz$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('inline math conversion fires at the closing $ with no trailing space typed', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, 'see $y=x^2$');
+        expect(countInlineNodes(visual.view, 'math_inline')).toBe(1);
+        expect(adapter.getText()).toContain('see $y=x^2$');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('no hint mid-line, with trailing whitespace, or when math is disabled', async () => {
+        const mid = await createAdapter({ value: '' });
+        typeText(mid.adapter._visual().view, 'cost is $');
+        expect(hintEl(mid.host)).toBeNull();
+        mid.adapter.destroy();
+        mid.host.remove();
+
+        const trailing = await createAdapter({ value: '' });
+        typeText(trailing.adapter._visual().view, '$x ');
+        expect(hintEl(trailing.host)).toBeNull();
+        trailing.adapter.destroy();
+        trailing.host.remove();
+
+        const noMath = await createAdapter({ value: '', math: false });
+        typeText(noMath.adapter._visual().view, '$');
+        expect(hintEl(noMath.host)).toBeNull();
+        noMath.adapter.destroy();
+        noMath.host.remove();
+    }, 20000);
 });
 
 // EOF plugins/edit-markdown/webapp/tests/unit/client.test.js

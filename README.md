@@ -1,4 +1,4 @@
-# jPulse Framework / Plugins / Edit Markdown Plugin v1.0.1
+# jPulse Framework / Plugins / Edit Markdown Plugin v1.0.2
 
 WYSIWYG editor for Markdown text, stored as Markdown. Users who know Markdown and users who do not edit the same text, as do AI agents. Unchanged blocks keep their original source text byte for byte, so change history shows only the lines that were touched.
 
@@ -79,6 +79,7 @@ Other things to be aware of:
 
 ## Plugin releases
 
+- **1.0.2, W-283, 2026-12-13 - Feature release**: Notion-style slash command menu - typing `/` on an empty line opens a filterable menu of block types (math block, code block, table with a keyboard-driven grid-size picker, quote, divider, headings, lists) that shares its command implementations with the toolbar and reuses the empty query block instead of leaving a blank paragraph behind. Contextual math typing hints teach the `$` shortcuts at the point of need: a lone `$` hints at block math, an unclosed `$expr` hints that closing with `$` makes inline math, fading out after the first two typed characters. Editor tables now mirror the markdown renderer with zebra rows and vertical separators, and the divider is clearly visible. Keyboard containment fix: keys handled inside embedded editors (inline math input, token popup, link dialog, table picker) no longer bubble to the outer editor, so Escape in the inline math input closes the input instead of triggering the host cancel flow and a spurious unsaved-changes dialog. Requires jPulse >= 2.0.27.
 - **1.0.1, W-282, 2026-12-12 - Bugfix release**: custom token typing completion works for multi-alternative patterns, pasted and programmatically inserted token text forms chips in normal text, the visual editor honors `placeholder`, inline math typing completion works, and editor save/cancel keys no longer bubble to host-page handlers. Requires jPulse >= 2.0.27 for contenteditable-safe dialog keyboard handling. The generated bundle no longer embeds source-header or license-comment blocks; package license texts remain in `licenses/`.
 - **1.0.0, W-280, 2026-12-11 - Initial release**: WYSIWYG editor for Markdown with Markdown storage. Milkdown bundle served locally (no CDN), Vue and KaTeX shared from the framework, custom inline tokens, block-by-block minimal-diff save, visual or Markdown mode per plugin default and per user choice. Requires jPulse >= 2.0.26.
 

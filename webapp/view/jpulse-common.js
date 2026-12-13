@@ -5,8 +5,8 @@
  *                  (getText, setText, isDirty, getMode, setMode, focus, destroy) is the
  *                  single code path for visual and Markdown mode
  * @file            plugins/edit-markdown/webapp/view/jpulse-common.js
- * @version         1.0.1
- * @release         2026-12-12
+ * @version         1.0.2
+ * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -277,6 +277,34 @@
                     tokens,
                     readOnly: options.readOnly === true,
                     placeholder: options.placeholder,
+                    strings: {
+                        slashMenu: {
+                            groups: {
+                                blocks: '{{i18n.plugin.editMarkdown.menu.groupBlocks}}',
+                                text: '{{i18n.plugin.editMarkdown.menu.groupText}}',
+                                lists: '{{i18n.plugin.editMarkdown.menu.groupLists}}'
+                            },
+                            items: {
+                                mathBlock: '{{i18n.plugin.editMarkdown.menu.mathBlock}}',
+                                codeBlock: '{{i18n.plugin.editMarkdown.menu.codeBlock}}',
+                                table: '{{i18n.plugin.editMarkdown.menu.table}}',
+                                quote: '{{i18n.plugin.editMarkdown.menu.quote}}',
+                                divider: '{{i18n.plugin.editMarkdown.menu.divider}}',
+                                heading1: '{{i18n.plugin.editMarkdown.menu.heading1}}',
+                                heading2: '{{i18n.plugin.editMarkdown.menu.heading2}}',
+                                heading3: '{{i18n.plugin.editMarkdown.menu.heading3}}',
+                                heading4: '{{i18n.plugin.editMarkdown.menu.heading4}}',
+                                heading5: '{{i18n.plugin.editMarkdown.menu.heading5}}',
+                                bulletList: '{{i18n.plugin.editMarkdown.menu.bulletList}}',
+                                orderedList: '{{i18n.plugin.editMarkdown.menu.orderedList}}',
+                                taskList: '{{i18n.plugin.editMarkdown.menu.taskList}}'
+                            }
+                        },
+                        mathHints: {
+                            blockHint: '{{i18n.plugin.editMarkdown.hint.blockMath}}',
+                            inlineHint: '{{i18n.plugin.editMarkdown.hint.inlineMath}}'
+                        }
+                    },
                     onChange: () => notifyChange()
                 });
                 state.visual = visual;
@@ -377,9 +405,11 @@
                 input.addEventListener('keydown', (event) => {
                     if (event.key === 'Enter') {
                         event.preventDefault();
+                        event.stopPropagation();
                         apply();
                     } else if (event.key === 'Escape') {
                         event.preventDefault();
+                        event.stopPropagation();
                         closeLinkDialog();
                     }
                 });
@@ -596,16 +626,19 @@
                             curR = Math.max(1, curR - 1);
                         } else if (event.key === 'Enter') {
                             event.preventDefault();
+                            event.stopPropagation();
                             apply();
                             return;
                         } else if (event.key === 'Escape') {
                             event.preventDefault();
+                            event.stopPropagation();
                             closePanel();
                             return;
                         } else {
                             return;
                         }
                         event.preventDefault();
+                        event.stopPropagation();
                         paint();
                     });
                     tBtn.addEventListener('mousedown', (event) => event.preventDefault());

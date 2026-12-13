@@ -4,8 +4,8 @@
  * @description     Toolbar, editor body, token chips, and the mapping of Crepe CSS
  *                  variables to --jp-theme-* so the editor follows light and dark themes
  * @file            plugins/edit-markdown/webapp/view/jpulse-common.css
- * @version         1.0.1
- * @release         2026-12-12
+ * @version         1.0.2
+ * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -218,10 +218,21 @@
     box-shadow: var(--jp-theme-shadow-md);
 }
 
+/* Cell borders mirror the markdown renderer (.jp-markdown-content table):
+   horizontal row lines plus wide background-colored vertical separators
+   instead of crepe's thin full grid */
 .plg-emd .milkdown .ProseMirror table th,
 .plg-emd .milkdown .ProseMirror table td {
     padding: 4px 8px;
+    border-top: none;
     border-bottom: 1px solid var(--jp-theme-border-color);
+    border-left: none;
+    border-right: 2px solid var(--jp-theme-bg-primary);
+}
+
+.plg-emd .milkdown .ProseMirror table th:last-child,
+.plg-emd .milkdown .ProseMirror table td:last-child {
+    border-right: none;
 }
 
 .plg-emd .milkdown .ProseMirror table th p,
@@ -231,6 +242,20 @@
 }
 
 .plg-emd .milkdown .ProseMirror table th {
+    background: var(--jp-theme-bg-tertiary);
+    font-weight: 600;
+    border-bottom: 2px solid var(--jp-theme-border-color);
+}
+
+/* Zebra striping like the renderer. prosemirror-tables puts the header row
+   inside the single tbody, so the counting is inverted vs the renderer:
+   tr1 is the header (covered by the th background), even rows are the
+   renderer's odd data rows */
+.plg-emd .milkdown .ProseMirror table tbody tr:nth-child(even) {
+    background: var(--jp-theme-bg-primary);
+}
+
+.plg-emd .milkdown .ProseMirror table tbody tr:nth-child(odd) {
     background: var(--jp-theme-bg-secondary);
 }
 
@@ -637,6 +662,145 @@ a.plg-emd-token-popup-label:hover {
     background: var(--jp-theme-bg-primary);
     border: 1px solid var(--jp-theme-border-color);
     border-radius: 4px;
+}
+
+/* Slash command menu: lives in document.body like the token popup.
+   Width follows the content so longer translations are not clipped;
+   the viewport-relative cap keeps extreme cases on screen */
+.plg-emd-slashmenu {
+    position: absolute;
+    z-index: 1050;
+    width: max-content;
+    min-width: 220px;
+    max-width: 90vw;
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 4px;
+    background: var(--jp-theme-bg-primary);
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 6px;
+    box-shadow: var(--jp-theme-shadow-md);
+}
+
+.plg-emd-slashmenu-group {
+    padding: 6px 10px 2px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--jp-theme-text-muted);
+}
+
+.plg-emd-slashmenu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--jp-theme-text-primary);
+    font-size: 0.9rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.plg-emd-slashmenu-item.plg-emd-active {
+    background: var(--jp-theme-bg-secondary);
+}
+
+.plg-emd-slashmenu-label {
+    flex: 1 1 auto;
+    white-space: nowrap;
+}
+
+/* Fixed-width second column for the Markdown triggers: left-aligned, so the
+   hints line up vertically like a table column instead of ragged-right */
+.plg-emd-slashmenu-hint {
+    flex: 0 0 auto;
+    width: 3.2em;
+    text-align: left;
+    font-family: monospace;
+    font-size: 0.78rem;
+    color: var(--jp-theme-text-muted);
+}
+
+.plg-emd-slashmenu-chevron {
+    flex: 0 0 auto;
+    color: var(--jp-theme-text-muted);
+}
+
+/* Slash menu table grid panel: same visual language as the toolbar picker */
+.plg-emd-slashgrid-back {
+    display: block;
+    width: 100%;
+    padding: 4px 8px;
+    margin-bottom: 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--jp-theme-text-secondary);
+    font-size: 0.85rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.plg-emd-slashgrid-back:hover {
+    background: var(--jp-theme-bg-secondary);
+    color: var(--jp-theme-text-primary);
+}
+
+.plg-emd-slashgrid {
+    display: grid;
+    grid-template-columns: repeat(10, 14px);
+    gap: 2px;
+    padding: 0 4px;
+}
+
+.plg-emd-slashgrid-cell {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--jp-theme-border-color);
+    border-radius: 2px;
+    background: var(--jp-theme-bg-primary);
+    cursor: pointer;
+}
+
+.plg-emd-slashgrid-cell.plg-emd-active {
+    background: var(--jp-theme-focus-ring);
+    border-color: var(--jp-theme-color-primary);
+}
+
+/* Painted first row reads as the table header row, same as the toolbar picker */
+.plg-emd-slashgrid-cell[data-r="1"].plg-emd-active {
+    background: var(--jp-theme-color-primary);
+    border-color: var(--jp-theme-color-primary);
+}
+
+.plg-emd-slashgrid-size {
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: var(--jp-theme-text-secondary);
+    text-align: center;
+}
+
+/* Math typing hints: presentation-only ghost text after a lone or unclosed '$'.
+   Two-class specificity because crepe's '.milkdown *' margin/padding reset has
+   equal single-class specificity and loads later, so it would win the cascade */
+.plg-emd .plg-emd-mathhint {
+    margin-left: 0.45em;
+    color: var(--jp-theme-text-muted);
+    opacity: 0.65;
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+}
+
+/* Crepe renders the divider at 80% transparency, which reads as invisible
+   against the editor surface; the framework's own hr uses full border color */
+.plg-emd .milkdown .ProseMirror hr {
+    background-color: var(--jp-theme-border-color);
 }
 
 /* EOF plugins/edit-markdown/webapp/view/jpulse-common.css */

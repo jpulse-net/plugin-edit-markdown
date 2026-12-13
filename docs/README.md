@@ -1,4 +1,4 @@
-# jPulse Docs / Installed Plugins / Edit Markdown Plugin v1.0.1
+# jPulse Docs / Installed Plugins / Edit Markdown Plugin v1.0.2
 
 A visual (WYSIWYG) editor for Markdown text, stored as Markdown. A user does not need to know Markdown to write formatted text; the text on disk stays plain Markdown, so users of the visual editor, users of the plain Markdown textarea, and AI agents all read and write the same text.
 
@@ -21,7 +21,7 @@ Nothing in the plugin calls out to the internet: the editor bundle, Vue, KaTeX, 
 
 ### What users see
 
-Sites decide where the editor appears; the plugin itself only provides the component. Where a site uses it, users get either the visual editor or a plain Markdown textarea, and can switch with the `</>` button without losing text. Editing works with the toolbar, the usual keyboard shortcuts (Ctrl/Cmd+B bold, Ctrl/Cmd+I italic, Ctrl/Cmd+K link), or Markdown typing shortcuts (`## ` for a heading, `- ` for a list, three backticks for a code block). Math is edited in its LaTeX source with a typeset preview. Hovering or clicking a link or token chip opens a small popup above it: copy the target, follow it (the target text is the link - anchors stay in the tab, everything else opens a new tab), edit the raw text, or remove the link while keeping its label. Ctrl/Cmd+click follows a link or chip directly without the popup.
+Sites decide where the editor appears; the plugin itself only provides the component. Where a site uses it, users get either the visual editor or a plain Markdown textarea, and can switch with the `</>` button without losing text. Editing works with the toolbar, the usual keyboard shortcuts (Ctrl/Cmd+B bold, Ctrl/Cmd+I italic, Ctrl/Cmd+K link), or Markdown typing shortcuts (`## ` for a heading, `- ` for a list, three backticks for a code block). Typing `/` at the start of an empty line opens a command menu of block types - math block, code block, table with a grid-size picker, quote, divider, headings, and lists - filtered as you type and applied with Enter or a click. Math is edited in its LaTeX source with a typeset preview. Hovering or clicking a link or token chip opens a small popup above it: copy the target, follow it (the target text is the link - anchors stay in the tab, everything else opens a new tab), edit the raw text, or remove the link while keeping its label. Ctrl/Cmd+click follows a link or chip directly without the popup.
 
 ## For site developers
 
@@ -61,7 +61,7 @@ The returned object is the single code path for both modes, so dirty checks, con
 | `getMode()` | `'visual'` or `'markdown'` |
 | `setMode(mode)` | Async. Switch this instance; unsaved edits carry over in both directions. The user setting is not changed |
 | `focus()` | Focus the editor |
-| `runCommand(name, args)` | Run a toolbar command programmatically (`heading`, `bold`, `italic`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `table`, `math`) |
+| `runCommand(name, args)` | Run a toolbar command programmatically (`heading`, `bold`, `italic`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `table`, `math`, `mathBlock`, `divider`) |
 | `destroy()` | Tear down |
 
 ### Mode resolution
@@ -92,7 +92,7 @@ Tokens are masked in the source before parsing and restored after it, so no mark
 
 ### Math
 
-With `math: true`, inline math shows typeset and switches to its LaTeX source while the cursor is inside; a math block shows a source box with a live preview. Typing `$x^2$` then space creates inline math; `$$` then Enter creates a math block. Bad LaTeX shows the same error style as the View renderer. The editor derives its math rule at runtime from `jPulse.markdown.math`, so editing and rendering always agree.
+With `math: true`, inline math shows typeset and switches to its LaTeX source while the cursor is inside; a math block shows a source box with a live preview. Typing `$x^2$` creates inline math as soon as the closing `$` arrives; typing `$$` on an empty line creates a math block. While you type, faint hints teach both shortcuts at the point where you need them: a lone `$` at the start of a line hints that a second `$` starts block math, and an unclosed `$expression` hints that closing with `$` makes inline math. The hints are presentation-only and never become part of the text. Bad LaTeX shows the same error style as the View renderer. The editor derives its math rule at runtime from `jPulse.markdown.math`, so editing and rendering always agree.
 
 ### Keys and links
 
@@ -109,6 +109,7 @@ With `math: true`, inline math shows typeset and switches to its LaTeX source wh
 
 ## Plugin releases
 
+- **1.0.2, W-283, 2026-12-13 - Feature release**: Notion-style slash command menu - typing `/` on an empty line opens a filterable menu of block types (math block, code block, table with a keyboard-driven grid-size picker, quote, divider, headings, lists) that shares its command implementations with the toolbar and reuses the empty query block instead of leaving a blank paragraph behind. Contextual math typing hints teach the `$` shortcuts at the point of need: a lone `$` hints at block math, an unclosed `$expr` hints that closing with `$` makes inline math, fading out after the first two typed characters. Editor tables now mirror the markdown renderer with zebra rows and vertical separators, and the divider is clearly visible. Keyboard containment fix: keys handled inside embedded editors (inline math input, token popup, link dialog, table picker) no longer bubble to the outer editor, so Escape in the inline math input closes the input instead of triggering the host cancel flow and a spurious unsaved-changes dialog. Requires jPulse >= 2.0.27.
 - **1.0.1, W-282, 2026-12-12 - Bugfix release**: custom token typing completion works for multi-alternative patterns, pasted and programmatically inserted token text forms chips in normal text, the visual editor honors `placeholder`, inline math typing completion works, and editor save/cancel keys no longer bubble to host-page handlers. Requires jPulse >= 2.0.27 for contenteditable-safe dialog keyboard handling. The generated bundle no longer embeds source-header or license-comment blocks; package license texts remain in `licenses/`.
 - **1.0.0, W-280, 2026-12-11 - Initial release**: WYSIWYG editor for Markdown with Markdown storage. Milkdown bundle served locally (no CDN), Vue and KaTeX shared from the framework, custom inline tokens, block-by-block minimal-diff save, visual or Markdown mode per plugin default and per user choice. Requires jPulse >= 2.0.26.
 

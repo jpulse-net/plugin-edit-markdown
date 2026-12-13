@@ -4,8 +4,8 @@
  * @description     math_inline, math_block, and jp_token atom nodes. Each keeps its
  *                  original source text and saves it back byte for byte
  * @file            plugins/edit-markdown/bin/src/nodes.js
- * @version         1.0.1
- * @release         2026-12-12
+ * @version         1.0.2
+ * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -120,6 +120,9 @@ function mathInlineView(node, view, getPos) {
         if (pos === null || pos === undefined) {
             return;
         }
+        if (tex === node.attrs.tex) {
+            return;
+        }
         const value = mathSource(tex, node.attrs.display, false);
         view.dispatch(view.state.tr.setNodeAttribute(pos, 'tex', tex).setNodeAttribute(pos, 'value', value));
     };
@@ -179,6 +182,7 @@ function mathInlineView(node, view, getPos) {
         input.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' || e.key === 'Escape') {
                 e.preventDefault();
+                e.stopPropagation();
                 commit();
                 showTypeset();
                 view.focus();
@@ -186,19 +190,23 @@ function mathInlineView(node, view, getPos) {
                 && input.selectionStart === input.value.length
                 && input.selectionEnd === input.value.length) {
                 e.preventDefault();
+                e.stopPropagation();
                 exitTo('after');
             } else if (e.key === 'ArrowLeft'
                 && input.selectionStart === 0
                 && input.selectionEnd === 0) {
                 e.preventDefault();
+                e.stopPropagation();
                 exitTo('before');
             } else if (e.key === 'ArrowUp') {
                 // Meaningless in a single-line input: leave edit mode towards the
                 // document, the next arrow press continues the vertical walk
                 e.preventDefault();
+                e.stopPropagation();
                 exitTo('before');
             } else if (e.key === 'ArrowDown') {
                 e.preventDefault();
+                e.stopPropagation();
                 exitTo('after');
             }
         });

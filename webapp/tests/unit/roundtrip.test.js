@@ -6,8 +6,8 @@
  *                  over committed fixtures and, when EDIT_MARKDOWN_CORPUS is set,
  *                  a local corpus that is never committed
  * @file            plugins/edit-markdown/webapp/tests/unit/roundtrip.test.js
- * @version         1.0.1
- * @release         2026-12-12
+ * @version         1.0.2
+ * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/

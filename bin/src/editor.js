@@ -4,8 +4,8 @@
  * @description     createVisualEditor: Crepe with trimmed features, jPulse markdown
  *                  dialect plugins, node views, and the getText/setText/isDirty adapter
  * @file            plugins/edit-markdown/bin/src/editor.js
- * @version         1.0.1
- * @release         2026-12-12
+ * @version         1.0.2
+ * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
@@ -46,6 +46,8 @@ import {
     mathBlockViews,
     mathSource
 } from './nodes.js';
+import { createSlashMenuPlugin } from './slash-menu.js';
+import { createMathHintsPlugin } from './math-hints.js';
 
 const OUTPUT_STYLE = {
     bullet: '-',
@@ -474,6 +476,25 @@ export async function createVisualEditor(root, options = {}) {
     }));
     builder.editor.use(mathVerticalNav);
 
+    // Slash command menu and math typing hints. The menu command reference is
+    // mutable: runCommand only exists after the editor is created, but the menu
+    // can only open through typing, which always happens after creation
+    const slashCommands = {};
+    const slashMenu = $prose(() => createSlashMenuPlugin({
+        math: useMath,
+        readOnly: options.readOnly === true,
+        strings: (options.strings || {}).slashMenu,
+        commands: slashCommands
+    }));
+    builder.editor.use(slashMenu);
+
+    const mathHints = $prose(() => createMathHintsPlugin({
+        enabled: useMath,
+        readOnly: options.readOnly === true,
+        strings: (options.strings || {}).mathHints
+    }));
+    builder.editor.use(mathHints);
+
     // Token completion input rule: finishing a pattern turns it into a token.
     // The end anchor must apply to the whole pattern, not only to the last
     // alternative: plain concatenation compiles formA|formB as formA|formB$.
@@ -634,8 +655,31 @@ export async function createVisualEditor(root, options = {}) {
     const initialRaw = rawMarkdown();
 
     /**
-     * Toolbar command runner. Names: heading, bold, italic, code, link,
-     * bulletList, orderedList, taskList, quote, codeBlock, table, math.
+     * Range of the parent textblock when it is empty and the collapsed cursor
+     * sits in it. The slash menu deletes its query before running a command,
+     * leaving exactly this shape; inserting after the block would strand an
+     * empty paragraph above the inserted table or math block
+     */
+    const emptyTextblockRange = (st) => {
+        const { $from } = st.selection;
+        if (!st.selection.empty || $from.depth < 1) {
+            return null;
+        }
+        const parent = $from.parent;
+        if (!parent.isTextblock || parent.type.spec.code || parent.content.size !== 0) {
+            return null;
+        }
+        try {
+            return { before: $from.before($from.depth), after: $from.after($from.depth) };
+        } catch (e) {
+            return null;
+        }
+    };
+
+    /**
+     * Toolbar and slash-menu command runner. Names: heading, bold, italic, code,
+     * link, bulletList, orderedList, taskList, quote, codeBlock, table, math,
+     * mathBlock, divider.
      * Returns true when the command applied. All prosemirror machinery stays
      * inside the bundle; the caller works with plain names
      */
@@ -811,19 +855,29 @@ export async function createVisualEditor(root, options = {}) {
                     return false;
                 }
                 if (dispatch) {
-                    // Insert after the current top-level block: replacing the selection
-                    // would destroy the text the user had selected
-                    const $from = st.selection.$from;
-                    let pos = st.doc.content.size;
-                    try {
-                        if ($from.depth >= 1) {
-                            pos = $from.after(1);
+                    const range = args.replaceEmptyBlock ? emptyTextblockRange(st) : null;
+                    if (range) {
+                        // Slash-menu flow: the empty query block becomes the table
+                        try {
+                            dispatch(st.tr.replaceWith(range.before, range.after, slice.content).scrollIntoView());
+                        } catch (e) {
+                            return false;
                         }
-                    } catch (e) {
-                        pos = st.doc.content.size;
+                    } else {
+                        // Insert after the current top-level block: replacing the selection
+                        // would destroy the text the user had selected
+                        const $from = st.selection.$from;
+                        let pos = st.doc.content.size;
+                        try {
+                            if ($from.depth >= 1) {
+                                pos = $from.after(1);
+                            }
+                        } catch (e) {
+                            pos = st.doc.content.size;
+                        }
+                        const tr = st.tr.insert(pos, slice.content);
+                        dispatch(tr.scrollIntoView());
                     }
-                    const tr = st.tr.insert(pos, slice.content);
-                    dispatch(tr.scrollIntoView());
                 }
                 return true;
             };
@@ -917,23 +971,34 @@ export async function createVisualEditor(root, options = {}) {
             const tex = st.selection.empty ? '' : st.doc.textBetween(st.selection.from, st.selection.to, ' ');
             if (dispatch) {
                 const node = type.create({ tex, value: mathSource(tex, true, true) });
-                const $from = st.selection.$from;
-                let pos = st.doc.content.size;
-                try {
-                    if ($from.depth >= 1) {
-                        pos = $from.after(1);
-                    }
-                } catch (e) {
-                    pos = st.doc.content.size;
-                }
                 const content = [node];
                 if (schema.nodes.paragraph) {
                     content.push(schema.nodes.paragraph.create());
                 }
-                try {
-                    dispatch(st.tr.insert(pos, Fragment.from(content)).scrollIntoView());
-                } catch (e) {
-                    return false;
+                const fragment = Fragment.from(content);
+                const range = args.replaceEmptyBlock ? emptyTextblockRange(st) : null;
+                if (range) {
+                    // Slash-menu flow: the empty query block becomes the math block
+                    try {
+                        dispatch(st.tr.replaceWith(range.before, range.after, fragment).scrollIntoView());
+                    } catch (e) {
+                        return false;
+                    }
+                } else {
+                    const $from = st.selection.$from;
+                    let pos = st.doc.content.size;
+                    try {
+                        if ($from.depth >= 1) {
+                            pos = $from.after(1);
+                        }
+                    } catch (e) {
+                        pos = st.doc.content.size;
+                    }
+                    try {
+                        dispatch(st.tr.insert(pos, fragment).scrollIntoView());
+                    } catch (e) {
+                        return false;
+                    }
                 }
                 // Focus the source textarea of the new block deterministically:
                 // node views are created synchronously during dispatch
@@ -962,6 +1027,49 @@ export async function createVisualEditor(root, options = {}) {
             // The textarea owns focus now
             skipFocus = true;
             return true;
+            };
+            break;
+        case 'divider':
+            cmd = (st, dispatch) => {
+                const type = schema.nodes.hr;
+                if (!type) {
+                    return false;
+                }
+                if (!dispatch) {
+                    return true;
+                }
+                const node = type.create();
+                const content = [node];
+                // A trailing paragraph at the end of the document gives a way
+                // to type below the rule; mid-document the following content
+                // already offers text positions
+                const range = args.replaceEmptyBlock ? emptyTextblockRange(st) : null;
+                const insertPos = range ? null : (() => {
+                    const $from = st.selection.$from;
+                    try {
+                        if ($from.depth >= 1) {
+                            return $from.after(1);
+                        }
+                    } catch (e) {
+                        // fall through to the document end
+                    }
+                    return st.doc.content.size;
+                })();
+                const endPos = range ? range.after : insertPos;
+                if (endPos >= st.doc.content.size && schema.nodes.paragraph) {
+                    content.push(schema.nodes.paragraph.create());
+                }
+                const fragment = Fragment.from(content);
+                try {
+                    if (range) {
+                        dispatch(st.tr.replaceWith(range.before, range.after, fragment).scrollIntoView());
+                    } else {
+                        dispatch(st.tr.insert(insertPos, fragment).scrollIntoView());
+                    }
+                } catch (e) {
+                    return false;
+                }
+                return true;
             };
             break;
         }
@@ -996,6 +1104,7 @@ export async function createVisualEditor(root, options = {}) {
     };
 
     handle.runCommand = runCommand;
+    slashCommands.runCommand = runCommand;
 
     /**
      * Closest textblock at the cursor: { type: 'heading', level } | { type: 'paragraph' } | null.
@@ -1203,9 +1312,11 @@ function jpTokenViewWithTokens(tokens) {
             input.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     e.preventDefault();
+                    e.stopPropagation();
                     saveEdit(input.value);
                 } else if (e.key === 'Escape') {
                     e.preventDefault();
+                    e.stopPropagation();
                     closePopup();
                 }
             });
