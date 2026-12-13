@@ -3,7 +3,7 @@
  * @tagline         resolveMode model unit tests
  * @description     Editor mode resolution matrix: plugin default, user choice, allowUserChoice
  * @file            plugins/edit-markdown/webapp/tests/unit/model/resolve-mode.test.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

@@ -1,4 +1,4 @@
-# jPulse Docs / Installed Plugins / Edit Markdown Plugin v1.0.2
+# jPulse Docs / Installed Plugins / Edit Markdown Plugin v1.0.3
 
 A visual (WYSIWYG) editor for Markdown text, stored as Markdown. A user does not need to know Markdown to write formatted text; the text on disk stays plain Markdown, so users of the visual editor, users of the plain Markdown textarea, and AI agents all read and write the same text.
 
@@ -21,7 +21,7 @@ Nothing in the plugin calls out to the internet: the editor bundle, Vue, KaTeX, 
 
 ### What users see
 
-Sites decide where the editor appears; the plugin itself only provides the component. Where a site uses it, users get either the visual editor or a plain Markdown textarea, and can switch with the `</>` button without losing text. Editing works with the toolbar, the usual keyboard shortcuts (Ctrl/Cmd+B bold, Ctrl/Cmd+I italic, Ctrl/Cmd+K link), or Markdown typing shortcuts (`## ` for a heading, `- ` for a list, three backticks for a code block). Typing `/` at the start of an empty line opens a command menu of block types - math block, code block, table with a grid-size picker, quote, divider, headings, and lists - filtered as you type and applied with Enter or a click. Math is edited in its LaTeX source with a typeset preview. Hovering or clicking a link or token chip opens a small popup above it: copy the target, follow it (the target text is the link - anchors stay in the tab, everything else opens a new tab), edit the raw text, or remove the link while keeping its label. Ctrl/Cmd+click follows a link or chip directly without the popup.
+Sites decide where the editor appears; the plugin itself only provides the component. Where a site uses it, users get either the visual editor or a plain Markdown textarea, and can switch with the `</>` button without losing text. Editing works with the toolbar, the usual keyboard shortcuts (Ctrl/Cmd+B bold, Ctrl/Cmd+I italic, Ctrl/Cmd+K link), or Markdown typing shortcuts (`## ` for a heading, `- ` for a list, three backticks for a code block, `~~text~~` for strikethrough). Selecting text and pasting a URL turns the text into a link instead of replacing it. Typing `/` at the start of an empty line opens a command menu of block types - math block, code block, table with a grid-size picker, quote, divider, headings, and lists - filtered as you type and applied with Enter or a click. Math is edited in its LaTeX source with a typeset preview. Hovering or clicking a link or token chip opens a small popup above it: copy the target, follow it (the target text is the link - anchors stay in the tab, everything else opens a new tab), edit the raw text, or remove the link while keeping its label. Ctrl/Cmd+click follows a link or chip directly without the popup.
 
 ## For site developers
 
@@ -61,7 +61,7 @@ The returned object is the single code path for both modes, so dirty checks, con
 | `getMode()` | `'visual'` or `'markdown'` |
 | `setMode(mode)` | Async. Switch this instance; unsaved edits carry over in both directions. The user setting is not changed |
 | `focus()` | Focus the editor |
-| `runCommand(name, args)` | Run a toolbar command programmatically (`heading`, `bold`, `italic`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `table`, `math`, `mathBlock`, `divider`) |
+| `runCommand(name, args)` | Run a toolbar command programmatically (`heading`, `bold`, `italic`, `strike`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `table`, `math`, `mathBlock`, `divider`) |
 | `destroy()` | Tear down |
 
 ### Mode resolution
@@ -84,9 +84,18 @@ const wikiToken = {
         title: raw,                   // optional tooltip
         className: 'my-token-class'   // optional extra class
     }),
-    onFollow: (raw, event) => {}      // Mod+click on the chip
+    onFollow: (raw, event) => {},     // Mod+click on the chip
+    // optional slash-menu metadata: 'label' opts the token into the / menu
+    label: 'Wiki link',               // menu item text (localize at the call site)
+    keywords: ['wiki', 'link'],       // extra filter terms
+    menuHint: '[[',                   // shown in the menu's syntax hint column
+    section: 'text',                  // menu group: 'blocks', 'text' (default), or 'lists'
+    insertText: '[[#target]]',        // placeholder inserted when the item is applied
+    insertSelection: { start: 2, end: 9 }   // range of insertText preselected in the editor
 };
 ```
+
+A token carrying `label` appears in the `/` command menu, filtered by its label and keywords. Applying the item inserts `insertText`, forms the chip, and opens the token editor pinned with the `insertSelection` range preselected, so the user types the target right away: Enter commits, Escape removes the placeholder, clicking away commits a modified input or drops an untouched one. `insertSelection` uses standard substring indexing. Tokens without `label` never appear in the menu.
 
 Tokens are masked in the source before parsing and restored after it, so no markdown rule - including autolinking and reference-link resolution - ever sees or corrupts their internals; inside code and HTML the mask restores verbatim, so code spans, code blocks, math, and raw HTML never produce chips. A token written inside math is part of the formula. Tokens round-trip byte for byte; typing the closing bracket completes a token in the visual editor. Pasted Markdown is masked before parsing the same way, and programmatically inserted token text forms chips after insertion. A chip shows the rendered text without pill styling; hover or click opens the popup (copy, follow, edit raw text, remove keeping the label).
 
@@ -109,6 +118,7 @@ With `math: true`, inline math shows typeset and switches to its LaTeX source wh
 
 ## Plugin releases
 
+- **1.0.3, W-284, 2026-12-13 - Feature release**: custom inline tokens become discoverable and insertable through the slash command menu: a token opts in with a caller-localized `label` plus optional `keywords`, `menuHint`, `section`, `insertText`, and `insertSelection` metadata, so e.g. `/wiki` inserts a valid placeholder token and opens the token editor pinned with the editable target preselected - Enter commits, Escape removes the placeholder, clicking away commits a modified input or drops an untouched one. Strikethrough support: typing `~~text~~` converts at the closing delimiter and a strike toolbar button joins bold and italic. Selecting text and pasting a URL wraps the text in a link instead of replacing it. The token popup actions (copy, edit, remove) are now localized through the plugin's translation files instead of hard-coded English. Requires jPulse >= 2.0.27.
 - **1.0.2, W-283, 2026-12-13 - Feature release**: Notion-style slash command menu - typing `/` on an empty line opens a filterable menu of block types (math block, code block, table with a keyboard-driven grid-size picker, quote, divider, headings, lists) that shares its command implementations with the toolbar and reuses the empty query block instead of leaving a blank paragraph behind. Contextual math typing hints teach the `$` shortcuts at the point of need: a lone `$` hints at block math, an unclosed `$expr` hints that closing with `$` makes inline math, fading out after the first two typed characters. Editor tables now mirror the markdown renderer with zebra rows and vertical separators, and the divider is clearly visible. Keyboard containment fix: keys handled inside embedded editors (inline math input, token popup, link dialog, table picker) no longer bubble to the outer editor, so Escape in the inline math input closes the input instead of triggering the host cancel flow and a spurious unsaved-changes dialog. Requires jPulse >= 2.0.27.
 - **1.0.1, W-282, 2026-12-12 - Bugfix release**: custom token typing completion works for multi-alternative patterns, pasted and programmatically inserted token text forms chips in normal text, the visual editor honors `placeholder`, inline math typing completion works, and editor save/cancel keys no longer bubble to host-page handlers. Requires jPulse >= 2.0.27 for contenteditable-safe dialog keyboard handling. The generated bundle no longer embeds source-header or license-comment blocks; package license texts remain in `licenses/`.
 - **1.0.0, W-280, 2026-12-11 - Initial release**: WYSIWYG editor for Markdown with Markdown storage. Milkdown bundle served locally (no CDN), Vue and KaTeX shared from the framework, custom inline tokens, block-by-block minimal-diff save, visual or Markdown mode per plugin default and per user choice. Requires jPulse >= 2.0.26.

@@ -5,7 +5,7 @@
  *                  a textblock hints at block math, '$expr' unclosed hints at inline
  *                  math. Never document text, so no serialization or dirty impact
  * @file            plugins/edit-markdown/bin/src/math-hints.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

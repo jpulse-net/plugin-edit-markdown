@@ -5,7 +5,7 @@
  * @description     Plugin info page with a live demo editor: math, a sample custom
  *                  wiki-link token, and the source toggle
  * @file            plugins/edit-markdown/webapp/view/jpulse-plugins/edit-markdown.shtml
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -141,6 +141,13 @@
         const wikiToken = {
             name: "wiki",
             pattern: "\\[\\[[^\\]\\n]+(?:\\]\\[[^\\]\\n]+)?\\]\\]",
+            // Slash-menu metadata: /wiki inserts the placeholder and opens the
+            // token editor with #target preselected
+            label: "Wiki link",
+            keywords: ["wiki", "link", "alias"],
+            menuHint: "[[",
+            insertText: "[[#target]]",
+            insertSelection: { start: 2, end: 9 },
             render: (raw) => {
                 const inner = raw.slice(2, -2);
                 const parts = inner.split("][");

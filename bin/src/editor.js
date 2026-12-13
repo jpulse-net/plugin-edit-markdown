@@ -4,7 +4,7 @@
  * @description     createVisualEditor: Crepe with trimmed features, jPulse markdown
  *                  dialect plugins, node views, and the getText/setText/isDirty adapter
  * @file            plugins/edit-markdown/bin/src/editor.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -263,7 +263,7 @@ export async function createVisualEditor(root, options = {}) {
         .use($view(mathBlockSchema.node, () => mathBlockView))
         .use($view(jpTokenSchema.node, () => (node, view, getPos) => {
             // Resolved per editor so token render functions are the ones passed to create
-            return jpTokenViewWithTokens(dialect.tokens)(node, view, getPos);
+            return jpTokenViewWithTokens(dialect.tokens, (options.strings || {}).tokenPopup)(node, view, getPos);
         }));
 
     // Plain-text paste goes through the markdown parser in crepe's clipboard plugin.
@@ -300,6 +300,20 @@ export async function createVisualEditor(root, options = {}) {
                 const html = clipboardData.getData('text/html');
                 if (!text || html || clipboardData.getData('vscode-editor-data')) {
                     return false;
+                }
+                // URL pasted over a non-empty selection wraps the selected text in a
+                // link instead of replacing it, the standard modern-editor behavior.
+                // Strict scheme matching only: no www. guessing. Inside inline code
+                // the mark cannot apply, so the paste falls through as plain text
+                const trimmed = text.trim();
+                if (!view.state.selection.empty && /^https?:\/\/\S+$/.test(trimmed)) {
+                    const mark = view.state.schema.marks.link;
+                    const inCode = view.state.selection.$from.marks().some((m) => m.type.spec.code);
+                    if (mark && !inCode) {
+                        const { from, to } = view.state.selection;
+                        view.dispatch(view.state.tr.addMark(from, to, mark.create({ href: trimmed })).scrollIntoView());
+                        return true;
+                    }
                 }
                 const parser = ctx.get(parserCtx);
                 const schema = ctx.get(schemaCtx);
@@ -390,7 +404,27 @@ export async function createVisualEditor(root, options = {}) {
         return tr;
     }));
 
-    builder.editor.use(mathInlineInputRule).use(mathBlockInputRule);
+    // Typing completion for strikethrough: ~~x~~ converts at the closing ~~.
+    // Same shape as the inline math rule: group 1 is the opening-context prefix,
+    // group 2 the content, so a plain InputRule is required rather than nodeRule
+    const strikeInputRule = $inputRule((ctx) => new InputRule(
+        /(^|[^\p{L}\p{N}\\~])~~([^\s~](?:[^~]*[^\s~])?)~~$/u,
+        (state, match, start, end) => {
+            const mark = state.schema.marks.strike_through;
+            if (!mark) {
+                return null;
+            }
+            const content = match[2] || '';
+            if (!content) {
+                return null;
+            }
+            const prefixLength = (match[1] || '').length;
+            const textNode = state.schema.text(content, [mark.create()]);
+            return state.tr.replaceRangeWith(start + prefixLength, end, textNode);
+        }
+    ));
+
+    builder.editor.use(mathInlineInputRule).use(mathBlockInputRule).use(strikeInputRule);
 
     // ArrowUp/ArrowDown onto a math atom: prosemirror vertical movement resolves a
     // text position and skips inline atoms entirely, so math was unreachable by
@@ -484,6 +518,7 @@ export async function createVisualEditor(root, options = {}) {
         math: useMath,
         readOnly: options.readOnly === true,
         strings: (options.strings || {}).slashMenu,
+        tokens,
         commands: slashCommands
     }));
     builder.editor.use(slashMenu);
@@ -678,8 +713,8 @@ export async function createVisualEditor(root, options = {}) {
 
     /**
      * Toolbar and slash-menu command runner. Names: heading, bold, italic, code,
-     * link, bulletList, orderedList, taskList, quote, codeBlock, table, math,
-     * mathBlock, divider.
+     * strike, link, bulletList, orderedList, taskList, quote, codeBlock, table,
+     * math, mathBlock, divider.
      * Returns true when the command applied. All prosemirror machinery stays
      * inside the bundle; the caller works with plain names
      */
@@ -703,6 +738,9 @@ export async function createVisualEditor(root, options = {}) {
             break;
         case 'code':
             cmd = schema.marks.inlineCode && toggleMark(schema.marks.inlineCode);
+            break;
+        case 'strike':
+            cmd = schema.marks.strike_through && toggleMark(schema.marks.strike_through);
             break;
         case 'heading':
             cmd = (st, dispatch) => {
@@ -1103,8 +1141,52 @@ export async function createVisualEditor(root, options = {}) {
         return applied !== false;
     };
 
+    /**
+     * Slash-menu token insertion: insert the token's insertText at the cursor,
+     * then open the resulting chip's popup editor in pinned creation mode with
+     * the insertSelection range preselected. The auto-form scan runs inside the
+     * insertion dispatch, so the jp_token node and its node view already exist
+     * when the lookup happens
+     */
+    const insertTokenAndPin = (tokenDef) => {
+        const view = handle.view;
+        if (!view || !tokenDef || typeof tokenDef.insertText !== 'string' || !tokenDef.insertText) {
+            return false;
+        }
+        const text = tokenDef.insertText;
+        const insertFrom = view.state.selection.from;
+        view.dispatch(view.state.tr.insertText(text));
+        let found = null;
+        const scanTo = Math.min(view.state.doc.content.size, insertFrom + text.length + 2);
+        view.state.doc.nodesBetween(Math.max(0, insertFrom - 1), scanTo, (node, pos) => {
+            if (found) {
+                return false;
+            }
+            if (node.type.name === 'jp_token' && node.attrs.tokenName === tokenDef.name && node.attrs.value === text) {
+                found = { pos };
+                return false;
+            }
+            return true;
+        });
+        if (!found) {
+            return true;
+        }
+        const dom = view.nodeDOM(found.pos);
+        if (dom && typeof dom.dispatchEvent === 'function') {
+            const sel = tokenDef.insertSelection || {};
+            dom.dispatchEvent(new window.CustomEvent('jp-emd-token-create', {
+                detail: {
+                    selectStart: typeof sel.start === 'number' ? sel.start : 0,
+                    selectEnd: typeof sel.end === 'number' ? sel.end : (typeof sel.start === 'number' ? sel.start : 0)
+                }
+            }));
+        }
+        return true;
+    };
+
     handle.runCommand = runCommand;
     slashCommands.runCommand = runCommand;
+    slashCommands.insertToken = insertTokenAndPin;
 
     /**
      * Closest textblock at the cursor: { type: 'heading', level } | { type: 'paragraph' } | null.
@@ -1141,7 +1223,13 @@ export async function createVisualEditor(root, options = {}) {
     return handle;
 }
 
-function jpTokenViewWithTokens(tokens) {
+function jpTokenViewWithTokens(tokens, popupStrings) {
+    const popupText = {
+        copy: 'Copy',
+        edit: 'Edit',
+        remove: 'Remove',
+        ...(popupStrings || {})
+    };
     return (node, view, getPos) => {
         const dom = document.createElement('span');
         dom.className = 'plg-emd-token';
@@ -1176,7 +1264,15 @@ function jpTokenViewWithTokens(tokens) {
         // Popup with follow / edit / remove, mirroring the crepe link popup vocabulary.
         // Lives in document.body so prosemirror never re-renders or repositions it.
         let popup = null;
+        // Pinned creation mode: the slash-menu insertion flow opens the editor
+        // programmatically. While pinned the hover close logic is disarmed, Escape
+        // removes the placeholder token, and click-outside commits a modified
+        // input or removes an untouched placeholder
+        let pinned = false;
+        let createOriginal = null;
         const closePopup = () => {
+            pinned = false;
+            createOriginal = null;
             if (closeTimer) {
                 clearTimeout(closeTimer);
                 closeTimer = null;
@@ -1189,6 +1285,17 @@ function jpTokenViewWithTokens(tokens) {
         };
         const onDocDown = (e) => {
             if (popup && !popup.contains(e.target) && !dom.contains(e.target)) {
+                if (pinned) {
+                    // Clicking away without typing means "did not mean it"; clicking
+                    // away after typing means "done"
+                    const input = popup.querySelector('input');
+                    if (input && input.value !== createOriginal) {
+                        saveEdit(input.value);
+                    } else {
+                        removeTokenCompletely();
+                    }
+                    return;
+                }
                 closePopup();
             }
         };
@@ -1203,6 +1310,9 @@ function jpTokenViewWithTokens(tokens) {
             }
         };
         const scheduleClose = () => {
+            if (pinned) {
+                return;
+            }
             cancelClose();
             closeTimer = setTimeout(() => {
                 closeTimer = null;
@@ -1250,6 +1360,16 @@ function jpTokenViewWithTokens(tokens) {
                 area.remove();
                 done();
             }
+        };
+        // Pinned creation cancel: the whole placeholder token goes away,
+        // returning to the empty paragraph it was inserted into
+        const removeTokenCompletely = () => {
+            const pos = posNow();
+            if (pos !== null) {
+                view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize));
+                view.focus();
+            }
+            closePopup();
         };
         const removeNode = () => {
             // Unwrap: the link/token goes away, its label stays as plain text,
@@ -1299,7 +1419,7 @@ function jpTokenViewWithTokens(tokens) {
             });
             return b;
         };
-        const openEditor = () => {
+        const openEditor = (opts) => {
             if (!popup) {
                 return;
             }
@@ -1317,12 +1437,21 @@ function jpTokenViewWithTokens(tokens) {
                 } else if (e.key === 'Escape') {
                     e.preventDefault();
                     e.stopPropagation();
-                    closePopup();
+                    if (pinned) {
+                        removeTokenCompletely();
+                    } else {
+                        closePopup();
+                    }
                 }
             });
             input.addEventListener('mousedown', (e) => e.stopPropagation());
             input.focus();
-            input.select();
+            if (opts && typeof opts.selectStart === 'number') {
+                const end = typeof opts.selectEnd === 'number' ? opts.selectEnd : opts.selectStart;
+                input.setSelectionRange(opts.selectStart, end);
+            } else {
+                input.select();
+            }
         };
         const openPopup = () => {
             if (popup) {
@@ -1335,7 +1464,7 @@ function jpTokenViewWithTokens(tokens) {
             const canFollow = r.href || (d && typeof d.onFollow === 'function');
             if (canFollow) {
                 // Same glyph as the crepe link popup, same meaning: copy the target
-                popup.appendChild(btn('\u29C9', 'Copy', copyTarget));
+                popup.appendChild(btn('\u29C9', popupText.copy, copyTarget));
             }
             // Mirror the crepe link popup: the target text sits between the icons
             // and is itself the hot link
@@ -1352,8 +1481,8 @@ function jpTokenViewWithTokens(tokens) {
                 });
             }
             popup.appendChild(label);
-            popup.appendChild(btn('\u270E', 'Edit', openEditor));
-            popup.appendChild(btn('\u{1F5D1}', 'Remove', removeNode));
+            popup.appendChild(btn('\u270E', popupText.edit, openEditor));
+            popup.appendChild(btn('\u{1F5D1}', popupText.remove, removeNode));
             popup.addEventListener('mouseenter', cancelClose);
             popup.addEventListener('mouseleave', scheduleClose);
             document.body.appendChild(popup);
@@ -1389,6 +1518,13 @@ function jpTokenViewWithTokens(tokens) {
         });
         dom.addEventListener('mouseenter', () => openPopup());
         dom.addEventListener('mouseleave', () => scheduleClose());
+        dom.addEventListener('jp-emd-token-create', (e) => {
+            pinned = true;
+            createOriginal = node.attrs.value || '';
+            cancelClose();
+            openPopup();
+            openEditor(e.detail || {});
+        });
 
         return {
             dom,

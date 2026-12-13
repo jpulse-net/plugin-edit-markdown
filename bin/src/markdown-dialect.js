@@ -5,7 +5,7 @@
  *                  line breaks, serializer output style, and block-by-block minimalSave.
  *                  Pure functions, no milkdown or prosemirror imports
  * @file            plugins/edit-markdown/bin/src/markdown-dialect.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

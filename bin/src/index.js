@@ -4,7 +4,7 @@
  * @description     One browser global for the plugin jpulse-common.js. CSS is bundled
  *                  from index.css. Vue and KaTeX come from the framework globals
  * @file            plugins/edit-markdown/bin/src/index.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

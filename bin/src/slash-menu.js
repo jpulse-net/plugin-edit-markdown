@@ -7,7 +7,7 @@
  *                  key uses preventDefault and stopPropagation: nothing leaks to the
  *                  outer editor or host dialog
  * @file            plugins/edit-markdown/bin/src/slash-menu.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -111,9 +111,33 @@ export function slashMenuItems(strings, mathEnabled) {
         { id: 'taskList', command: 'taskList', group: 'lists', hint: '[ ]', aliases: ['task', 'todo', 'check', 'checkbox', '[ ]'] }
     );
     for (const item of items) {
-        item.label = labels[item.id] || item.id;
+        item.label = item.label || labels[item.id] || item.id;
     }
     return items;
+}
+
+/**
+ * Build menu items from custom token metadata. A token opts in by carrying a
+ * label; the caller-localized label is used as is, keywords join the filter
+ * aliases, menuHint shows in the trigger column, and section picks the group
+ * @param {Array} tokens - custom token definitions passed to createVisualEditor
+ */
+export function tokenMenuItems(tokens) {
+    const out = [];
+    for (const t of tokens || []) {
+        if (!t || !t.name || !t.label) {
+            continue;
+        }
+        out.push({
+            id: 'token:' + t.name,
+            group: ['blocks', 'text', 'lists'].indexOf(t.section) !== -1 ? t.section : 'text',
+            hint: typeof t.menuHint === 'string' ? t.menuHint : '',
+            aliases: [t.name].concat(Array.isArray(t.keywords) ? t.keywords : []),
+            label: t.label,
+            token: t
+        });
+    }
+    return out;
 }
 
 function filterItems(items, query) {
@@ -143,7 +167,7 @@ export function createSlashMenuPlugin(options) {
     if (given.items) {
         Object.assign(strings.items, given.items);
     }
-    const items = slashMenuItems(strings, options.math === true);
+    const items = slashMenuItems(strings, options.math === true).concat(tokenMenuItems(options.tokens));
     const groupOrder = ['blocks', 'text', 'lists'];
     const readOnly = options.readOnly === true;
 
@@ -211,8 +235,8 @@ export function createSlashMenuPlugin(options) {
                 const tr = editorView.state.tr.delete(slash.from, editorView.state.selection.from);
                 editorView.dispatch(tr);
                 close();
-                if (options.commands && typeof options.commands.runCommand === 'function') {
-                    run(options.commands.runCommand);
+                if (options.commands) {
+                    run(options.commands);
                 }
             };
 
@@ -227,16 +251,26 @@ export function createSlashMenuPlugin(options) {
                     render();
                     return;
                 }
-                deleteQueryAndRun((runCommand) => {
-                    runCommand(item.command, { ...(item.args || {}), replaceEmptyBlock: true });
+                deleteQueryAndRun((commands) => {
+                    if (item.token) {
+                        if (typeof commands.insertToken === 'function') {
+                            commands.insertToken(item.token);
+                        }
+                        return;
+                    }
+                    if (typeof commands.runCommand === 'function') {
+                        commands.runCommand(item.command, { ...(item.args || {}), replaceEmptyBlock: true });
+                    }
                 });
             };
 
             const insertTable = () => {
                 const rows = ui.rows;
                 const cols = ui.cols;
-                deleteQueryAndRun((runCommand) => {
-                    runCommand('table', { rows, cols, replaceEmptyBlock: true });
+                deleteQueryAndRun((commands) => {
+                    if (typeof commands.runCommand === 'function') {
+                        commands.runCommand('table', { rows, cols, replaceEmptyBlock: true });
+                    }
                 });
             };
 

@@ -3,7 +3,7 @@
  * @tagline         Edit-markdown controller settings API tests
  * @description     Mode resolution and sanitization, toolbar passthrough
  * @file            plugins/edit-markdown/webapp/tests/unit/controller/edit-markdown.test.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

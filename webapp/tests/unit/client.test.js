@@ -4,7 +4,7 @@
  * @description     load behavior, adapter, source toggle, custom tokens, read-only,
  *                  and static file checks per W-280
  * @file            plugins/edit-markdown/webapp/tests/unit/client.test.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -79,6 +79,10 @@ const MENU_EN = {
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.menu\.(\w+)\}\}/g, (match, key) => MENU_EN[key] || match);
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.hint\.blockMath\}\}/g, 'type $ again for block math');
 pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.hint\.inlineMath\}\}/g, 'close with $ for inline math');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.popup\.copy\}\}/g, 'Copy');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.popup\.edit\}\}/g, 'Edit');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.popup\.remove\}\}/g, 'Remove');
+pluginJs = pluginJs.replace(/\{\{i18n\.plugin\.editMarkdown\.toolbar\.strike\}\}/g, 'Strikethrough');
 pluginJs = pluginJs.replace(/\{\{i18n\.[^}]*\}\}/g, 'tooltip');
 dom.window.eval(pluginJs);
 
@@ -972,7 +976,7 @@ describe('mode segment visibility', () => {
 });
 
 describe('toolbar resolution', () => {
-    const DEFAULT_LEN = 15;
+    const DEFAULT_LEN = 16;
 
     test('caller option wins over the admin-configured list', () => {
         expect(md._resolveToolbar(['code'], ['bold'])).toEqual(['code']);
@@ -1042,7 +1046,7 @@ describe('toolbar config renderer', () => {
     test('empty value renders every known button checked in canonical order', () => {
         const { container } = mount([]);
         const boxes = container.querySelectorAll('.plg-emd-tbed-check');
-        expect(boxes.length).toBe(15);
+        expect(boxes.length).toBe(16);
         boxes.forEach((box) => expect(box.checked).toBe(true));
         container.remove();
     });
@@ -1053,7 +1057,7 @@ describe('toolbar config renderer', () => {
         first.checked = false;
         first.dispatchEvent(new dom.window.Event('change'));
         expect(emitted.length).toBe(1);
-        expect(emitted[0]).toHaveLength(14);
+        expect(emitted[0]).toHaveLength(15);
         expect(emitted[0][0]).toBe('bold');
         expect(emitted[0]).not.toContain('heading');
         container.remove();
@@ -1087,7 +1091,7 @@ describe('toolbar config renderer', () => {
 
     test('drag backwards to upper half inserts before the target row', () => {
         const { container, emitted } = mount([]);
-        dragDrop(container, 3, 1, 105);
+        dragDrop(container, 4, 1, 105);
         expect(emitted.length).toBe(1);
         // code before bold: heading, code, bold, ...
         expect(emitted[0].slice(0, 3)).toEqual(['heading', 'code', 'bold']);
@@ -1117,7 +1121,7 @@ describe('toolbar config renderer', () => {
     test('saved partial list renders the rest as unchecked rows', () => {
         const { container } = mount(['table', 'bold']);
         const boxes = container.querySelectorAll('.plg-emd-tbed-check');
-        expect(boxes.length).toBe(15);
+        expect(boxes.length).toBe(16);
         const checked = Array.from(boxes).filter((box) => box.checked).length;
         expect(checked).toBe(2);
         container.remove();
@@ -1448,4 +1452,228 @@ describe('math typing hints', () => {
     }, 20000);
 });
 
+describe('W-284 strikethrough typing', () => {
+    function countStruck(view) {
+        let count = 0;
+        view.state.doc.descendants((node) => {
+            if (node.isText && node.marks.some((m) => m.type.name === 'strike_through')) {
+                count++;
+            }
+            return true;
+        });
+        return count;
+    }
+
+    test('typing ~~text~~ converts to strikethrough and serializes back to ~~text~~', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, '~~gone~~');
+        expect(countStruck(visual.view)).toBe(1);
+        expect(adapter.getText()).toContain('~~gone~~');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('typing ~~ without a closing pair stays plain text', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, 'a ~~open');
+        expect(countStruck(visual.view)).toBe(0);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('strike toolbar command toggles the mark on the selection', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, 'plain');
+        const TextSelection = visual.view.state.selection.constructor;
+        const doc = visual.view.state.doc;
+        visual.view.dispatch(visual.view.state.tr.setSelection(TextSelection.create(doc, 1, doc.content.size - 1)));
+        visual.runCommand('strike');
+        expect(countStruck(visual.view)).toBe(1);
+        expect(adapter.getText()).toContain('~~plain~~');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
+describe('W-284 paste URL over selection', () => {
+    function pasteEvent(text) {
+        return { clipboardData: { getData: (type) => (type === 'text/plain' ? text : '') } };
+    }
+    function selectAll(view) {
+        const TextSelection = view.state.selection.constructor;
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, view.state.doc.content.size - 1)));
+    }
+    function linkHref(view) {
+        let href = null;
+        view.state.doc.descendants((node) => {
+            const link = node.marks.find((m) => m.type.name === 'link');
+            if (link) {
+                href = link.attrs.href;
+            }
+            return true;
+        });
+        return href;
+    }
+
+    test('URL pasted over selected text wraps it in a link', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, 'click here');
+        selectAll(visual.view);
+        const handled = visual.view.someProp('handlePaste', (f) => f(visual.view, pasteEvent('https://example.com/x')));
+        expect(handled).toBe(true);
+        expect(linkHref(visual.view)).toBe('https://example.com/x');
+        expect(visual.view.state.doc.textContent).toBe('click here');
+        expect(adapter.getText()).toContain('[click here](https://example.com/x)');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('URL pasted with an empty selection falls through to plain-text paste', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        visual.view.someProp('handlePaste', (f) => f(visual.view, pasteEvent('https://example.com/x')));
+        expect(visual.view.state.doc.textContent).toContain('https://example.com/x');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('non-URL pasted over a selection does not create a link', async () => {
+        const { adapter, host } = await createAdapter({ value: '' });
+        const visual = adapter._visual();
+        typeText(visual.view, 'click here');
+        selectAll(visual.view);
+        visual.view.someProp('handlePaste', (f) => f(visual.view, pasteEvent('hello world')));
+        expect(linkHref(visual.view)).toBeNull();
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
+describe('W-284 token popup i18n', () => {
+    test('popup button titles come from the i18n-expanded strings', async () => {
+                const token = { ...WIKI_TOKEN, render: (raw) => ({ text: raw, href: '#x' }), onFollow: () => {} };
+        const { adapter, host } = await createAdapter({ value: 'a [[target]] chip\n', tokens: [token] });
+        host.querySelector('.plg-emd-token').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        const popup = document.querySelector('.plg-emd-token-popup');
+        expect(popup).toBeTruthy();
+        const titles = Array.from(popup.querySelectorAll('button')).map((b) => b.title);
+        expect(titles).toEqual(['Copy', 'Edit', 'Remove']);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
+describe('W-284 slash menu custom tokens', () => {
+    const MENU_TOKEN = {
+        name: 'wiki',
+        pattern: '\\[\\[[^\\]\\n]+\\]\\]',
+        label: 'Wiki link',
+        keywords: ['alias', 'page'],
+        menuHint: '[[',
+        insertText: '[[#target]]',
+        insertSelection: { start: 2, end: 9 }
+    };
+    const menuEl = () => document.querySelector('.plg-emd-slashmenu');
+    const menuVisible = () => {
+        const el = menuEl();
+        return !!(el && el.style.display !== 'none');
+    };
+    const keyDown = (view, key) => {
+        view.dom.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+
+    test('token with label appears in the menu with its hint, filtered by keywords', async () => {
+        const { adapter, host } = await createAdapter({ value: '', tokens: [MENU_TOKEN] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/page');
+        expect(menuVisible()).toBe(true);
+        const labels = Array.from(menuEl().querySelectorAll('.plg-emd-slashmenu-label')).map((el) => el.textContent);
+        expect(labels).toContain('Wiki link');
+        const item = Array.from(menuEl().querySelectorAll('.plg-emd-slashmenu-item'))
+            .find((el) => el.textContent.indexOf('Wiki link') !== -1);
+        expect(item.textContent).toContain('[[');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('token without label never appears in the menu', async () => {
+        const { adapter, host } = await createAdapter({ value: '', tokens: [{ name: 'wiki', pattern: MENU_TOKEN.pattern }] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/wiki');
+        const labels = menuEl() ? Array.from(menuEl().querySelectorAll('.plg-emd-slashmenu-label')).map((el) => el.textContent) : [];
+        expect(labels.some((l) => /wiki/i.test(l))).toBe(false);
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('Enter inserts the placeholder token and opens the editor pinned with preselection', async () => {
+        const { adapter, host } = await createAdapter({ value: '', tokens: [MENU_TOKEN] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/wiki');
+        expect(menuVisible()).toBe(true);
+        keyDown(visual.view, 'Enter');
+        expect(menuVisible()).toBe(false);
+        // query replaced by the placeholder chip
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(1);
+        expect(visual.view.state.doc.textContent).not.toContain('/wiki');
+        // pinned editor open with the target range preselected
+        const popup = document.querySelector('.plg-emd-token-popup');
+        expect(popup).toBeTruthy();
+        const input = popup.querySelector('input');
+        expect(input).toBeTruthy();
+        expect(input.value).toBe('[[#target]]');
+        expect(input.selectionStart).toBe(2);
+        expect(input.selectionEnd).toBe(9);
+        // type a replacement target and commit with Enter
+        input.value = '[[#sales]]';
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        expect(document.querySelector('.plg-emd-token-popup')).toBeNull();
+        expect(adapter.getText()).toContain('[[#sales]]');
+        expect(adapter.getText()).not.toContain('#target');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('Escape while pinned removes the inserted placeholder token', async () => {
+        const { adapter, host } = await createAdapter({ value: '', tokens: [MENU_TOKEN] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/wiki');
+        keyDown(visual.view, 'Enter');
+        const input = document.querySelector('.plg-emd-token-popup input');
+        expect(input).toBeTruthy();
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(document.querySelector('.plg-emd-token-popup')).toBeNull();
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(0);
+        expect(adapter.getText()).not.toContain('#target');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+
+    test('click outside while pinned commits a modified input, removes an untouched one', async () => {
+        const { adapter, host } = await createAdapter({ value: '', tokens: [MENU_TOKEN] });
+        const visual = adapter._visual();
+        typeText(visual.view, '/wiki');
+        keyDown(visual.view, 'Enter');
+        // untouched: click away drops the placeholder
+        document.body.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        expect(countInlineNodes(visual.view, 'jp_token')).toBe(0);
+        expect(adapter.getText()).not.toContain('#target');
+        // modified: click away commits
+        typeText(visual.view, '/wiki');
+        keyDown(visual.view, 'Enter');
+        const input = document.querySelector('.plg-emd-token-popup input');
+        input.value = '[[#typed]]';
+        document.body.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        expect(document.querySelector('.plg-emd-token-popup')).toBeNull();
+        expect(adapter.getText()).toContain('[[#typed]]');
+        adapter.destroy();
+        host.remove();
+    }, 20000);
+});
+
 // EOF plugins/edit-markdown/webapp/tests/unit/client.test.js
+

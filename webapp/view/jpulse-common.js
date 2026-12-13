@@ -5,7 +5,7 @@
  *                  (getText, setText, isDirty, getMode, setMode, focus, destroy) is the
  *                  single code path for visual and Markdown mode
  * @file            plugins/edit-markdown/webapp/view/jpulse-common.js
- * @version         1.0.2
+ * @version         1.0.3
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -27,7 +27,7 @@
     const VUE_URL = '/common/vue/vue.min.js';
     const SETTINGS_URL = '/api/1/edit-markdown/settings';
 
-    const TOOLBAR_DEFAULT = ['heading', 'bold', 'italic', 'code', 'math', 'link', 'bulletList', 'orderedList', 'taskList', 'outdent', 'indent', 'quote', 'codeBlock', 'mathBlock', 'table'];
+    const TOOLBAR_DEFAULT = ['heading', 'bold', 'italic', 'strike', 'code', 'math', 'link', 'bulletList', 'orderedList', 'taskList', 'outdent', 'indent', 'quote', 'codeBlock', 'mathBlock', 'table'];
 
     // OS-aware shortcut labels: '%SHORTCUT%' in a translated tooltip is replaced
     // client-side (the concatenated js is cached server-side, so the OS is only
@@ -80,6 +80,7 @@
         heading:     { glyph: '<b>H</b>',  tooltip: '{{i18n.plugin.editMarkdown.toolbar.heading}}' },
         bold:        { glyph: '<b>B</b>',  tooltip: '{{i18n.plugin.editMarkdown.toolbar.bold}}', shortcut: 'ctrl+B' },
         italic:      { glyph: '<i>I</i>',  tooltip: '{{i18n.plugin.editMarkdown.toolbar.italic}}', shortcut: 'ctrl+I' },
+        strike:      { glyph: '<s>S</s>',  tooltip: '{{i18n.plugin.editMarkdown.toolbar.strike}}' },
         code:        { glyph: '<code>&lt;/&gt;</code>', tooltip: '{{i18n.plugin.editMarkdown.toolbar.code}}' },
         link:        { glyph: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>', tooltip: '{{i18n.plugin.editMarkdown.toolbar.link}}', shortcut: 'ctrl+K' },
         bulletList:  { glyph: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="0.5" fill="currentColor"/><circle cx="4" cy="12" r="0.5" fill="currentColor"/><circle cx="4" cy="18" r="0.5" fill="currentColor"/></svg>', tooltip: '{{i18n.plugin.editMarkdown.toolbar.bulletList}}' },
@@ -303,6 +304,11 @@
                         mathHints: {
                             blockHint: '{{i18n.plugin.editMarkdown.hint.blockMath}}',
                             inlineHint: '{{i18n.plugin.editMarkdown.hint.inlineMath}}'
+                        },
+                        tokenPopup: {
+                            copy: '{{i18n.plugin.editMarkdown.popup.copy}}',
+                            edit: '{{i18n.plugin.editMarkdown.popup.edit}}',
+                            remove: '{{i18n.plugin.editMarkdown.popup.remove}}'
                         }
                     },
                     onChange: () => notifyChange()
