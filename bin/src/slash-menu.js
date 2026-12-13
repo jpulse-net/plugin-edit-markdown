@@ -7,7 +7,7 @@
  *                  key uses preventDefault and stopPropagation: nothing leaks to the
  *                  outer editor or host dialog
  * @file            plugins/edit-markdown/bin/src/slash-menu.js
- * @version         1.0.4
+ * @version         1.0.5
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
@@ -368,6 +368,16 @@ export function createSlashMenuPlugin(options) {
 
             const renderList = (slash) => {
                 el.textContent = '';
+                // Hint column width in ch (hints are monospace): sized to the
+                // widest visible hint so the column is left-aligned like a table
+                // column without wrapping multi-character hints
+                let maxHintLen = 0;
+                for (const item of ui.filtered) {
+                    if (item.hint && item.hint.length > maxHintLen) {
+                        maxHintLen = item.hint.length;
+                    }
+                }
+                el.style.setProperty('--plg-emd-hint-width', maxHintLen + 'ch');
                 for (const group of groupOrder) {
                     const groupItems = ui.filtered.filter((item) => item.group === group);
                     if (!groupItems.length) {

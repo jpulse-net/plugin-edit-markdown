@@ -7,7 +7,7 @@
  *                  codemirror end up in the bundle. Copies license files of every
  *                  bundled package. Output is committed under webapp/static/assets
  * @file            plugins/edit-markdown/bin/build-assets.js
- * @version         1.0.4
+ * @version         1.0.5
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net

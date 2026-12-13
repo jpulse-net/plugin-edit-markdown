@@ -4,7 +4,7 @@
  * @description     createVisualEditor: Crepe with trimmed features, jPulse markdown
  *                  dialect plugins, node views, and the getText/setText/isDirty adapter
  * @file            plugins/edit-markdown/bin/src/editor.js
- * @version         1.0.4
+ * @version         1.0.5
  * @release         2026-12-13
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
