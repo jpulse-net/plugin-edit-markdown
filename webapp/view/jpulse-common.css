@@ -4,12 +4,12 @@
  * @description     Toolbar, editor body, token chips, and the mapping of Crepe CSS
  *                  variables to --jp-theme-* so the editor follows light and dark themes
  * @file            plugins/edit-markdown/webapp/view/jpulse-common.css
- * @version         1.0.5
- * @release         2026-12-13
+ * @version         1.0.6
+ * @release         2026-12-14
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
- * @license         BSL 1.1
+ * @license         BUSL-1.1
  * @genai           90%, Devin, SWE-2.1
  */
 

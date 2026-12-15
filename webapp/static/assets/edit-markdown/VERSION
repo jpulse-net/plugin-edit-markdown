@@ -3,7 +3,7 @@
   "esbuild": "0.28.2",
   "vue": "framework 3.5.20 (not bundled)",
   "katex": "framework 0.19.1 (not bundled)",
-  "builtAt": "2026-12-13T20:30:00.133Z",
+  "builtAt": "2026-12-15T06:27:02.487Z",
   "packages": {
     "@floating-ui/core": "1.8.0",
     "@floating-ui/dom": "1.8.0",
@@ -89,7 +89,7 @@
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.13.0",
-    "prosemirror-view": "1.44.3",
+    "prosemirror-view": "1.44.4",
     "remark-gfm": "4.0.1",
     "remark-inline-links": "7.0.0",
     "remark-parse": "11.0.0",

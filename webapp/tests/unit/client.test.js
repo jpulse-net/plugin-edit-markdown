@@ -4,12 +4,12 @@
  * @description     load behavior, adapter, source toggle, custom tokens, read-only,
  *                  and static file checks per W-280
  * @file            plugins/edit-markdown/webapp/tests/unit/client.test.js
- * @version         1.0.5
- * @release         2026-12-13
+ * @version         1.0.6
+ * @release         2026-12-14
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
- * @license         BSL 1.1
+ * @license         BUSL-1.1
  * @genai           90%, Devin, SWE-2.1
  */
 

@@ -4,12 +4,12 @@
  * @description     esbuild aliases 'vue' to this module, so the editor bundle uses the
  *                  Vue global build served from /common/vue/ instead of a second copy
  * @file            plugins/edit-markdown/bin/src/shim-vue.js
- * @version         1.0.5
- * @release         2026-12-13
+ * @version         1.0.6
+ * @release         2026-12-14
  * @repository      https://github.com/jpulse-net/plugin-edit-markdown
  * @author          jPulse Team, https://jpulse.net
  * @copyright       2026 Peter Thoeny, https://twiki.org & https://github.com/peterthoeny/
- * @license         BSL 1.1
+ * @license         BUSL-1.1
  * @genai           90%, Devin, SWE-2.1
  */
 
